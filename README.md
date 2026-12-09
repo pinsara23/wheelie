@@ -1,5 +1,7 @@
 # Wheelie 🎡
 
+[![CI](https://github.com/pinsara23/wheelie/actions/workflows/ci.yml/badge.svg)](https://github.com/pinsara23/wheelie/actions/workflows/ci.yml)
+
 > A GTA V weapon-wheel style window switcher for Linux, written in Rust.
 
 Hold a key combo, tap through a radial wheel of your open apps (with their real icons), release to switch. Fast, keyboard-only, and built to work across Linux desktops.
