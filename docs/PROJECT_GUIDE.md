@@ -38,6 +38,7 @@ The user holds `Alt` and taps `Tab`. A radial wheel of up to 8 open apps (with t
 | Binaries | `wheelie` (CLI, in `wheelie-ui`) and `wheelie-daemon` |
 | Shared manifest | Common fields in `[workspace.package]`, shared dependency versions (internal and third-party) in `[workspace.dependencies]`, lints in `[workspace.lints]` (`unsafe_code = "forbid"`) |
 | Dependencies | A dependency is added only in the step that first uses it, both in `[workspace.dependencies]` and in the member crate, as a pair. Cargo's `unused_dependencies` and `unused_workspace_dependencies` lints warn otherwise. |
+| CI | GitHub Actions (`.github/workflows/ci.yml`): `cargo fmt --check`, `cargo clippy -D warnings`, `cargo test` on PRs and pushes to `main`, Ubuntu 24.04 runner |
 | UI toolkit | GTK4 via `gtk4-rs`; `gtk4-layer-shell` on Wayland compositors that support it |
 | Async runtime | `tokio` |
 | X11 | `x11rb` (EWMH hints) |
@@ -135,7 +136,7 @@ Each step is small, teaches specific Rust concepts, and ends with a commit. **Do
 | 1.5 | X11 backend: list + activate windows | external crates, error handling (`Result`, `?`, `thiserror`) | Small test binary prints windows and can focus one |
 | 1.6 | X11 event subscription (window open/close/focus) | async streams, channels | Live list updates in the terminal |
 | 1.7 | Icon lookup from `.desktop` files | file I/O, `PathBuf`, `Option` chains | Correct icon path for Firefox, VS Code, Terminal |
-| 1.8 | GTK4 window that draws an 8-slice wheel | `gtk4-rs`, closures, `Rc<RefCell<>>` | Static wheel renders with icons |
+| 1.8 | GTK4 window that draws an 8-slice wheel (add `libgtk-4-dev` install step to CI) | `gtk4-rs`, closures, `Rc<RefCell<>>` | Static wheel renders with icons |
 | 1.9 | Keyboard handling: Tab, Shift+Tab, `` ` ``, 1–8, Esc, Alt release | event handlers, state machines | Selection moves and Alt release returns the choice |
 | 1.10 | Daemon + Unix socket + `wheelie show` CLI | `tokio`, async/await, `serde` messages | Shortcut opens the wheel through the daemon |
 | 1.11 | Wire everything: Alt+Tab → wheel → switch | integration | **MVP demo:** wheel opens in under 50 ms and switches correctly |
@@ -179,6 +180,7 @@ Each step is small, teaches specific Rust concepts, and ends with a commit. **Do
 - Public items get `///` doc comments.
 - Keep `core` free of GTK, X11 and tokio dependencies.
 - Add a dependency only in the step that first uses it: the version goes in `[workspace.dependencies]` and `name.workspace = true` goes in the member crate, at the same time.
+- Create new crates with `cargo new --vcs none` (the repo already has git).
 
 ### Testing
 - Unit tests for all `core` logic (grouping, MRU, navigation, slice assignment).
@@ -187,9 +189,10 @@ Each step is small, teaches specific Rust concepts, and ends with a commit. **Do
 
 ### Git workflow
 - `main` is always buildable.
-- One branch per step: `feat/1.2-grouping-mru`, `fix/icon-fallback`, `chore/0.2-workspace`.
+- One branch per step: `feat/1.2-grouping-mru`, `fix/icon-fallback`, `chore/0.2-workspace`, `ci/0.3-github-actions`.
 - Conventional commits: `feat(core): group windows by app`, `fix(x11): handle missing WM_CLASS`, `docs: add demo gif`, `ci: add clippy job`.
-- Open a PR into `main` even when working solo (good habit, and it looks good on GitHub).
+- Open a PR into `main` even when working solo (good habit, and it looks good on GitHub). Merge only when CI is green.
+- Only `git commit --amend` commits that haven't been pushed.
 - Tag releases `v0.1.0`, `v0.2.0`, and so on.
 
 ### Performance targets
@@ -215,17 +218,17 @@ Begin with: *"Current step: X.Y (name). Status: … Problem/goal today: …"*
 
 ## 7. Progress tracker
 
-- [ ] Phase 0: Setup
+- [x] Phase 0: Setup
   - [x] GitHub repo + README
   - [x] 0.1 Rust installed (1.100.1 stable)
-  - [ ] 0.2 Workspace created
-  - [ ] 0.3 CI
+  - [x] 0.2 Workspace created (`530151f`)
+  - [x] 0.3 CI (GitHub Actions green)
 - [ ] Phase 1: MVP (X11)
 - [ ] Phase 2: More desktops + config
 - [ ] Phase 3: GNOME + polish
 - [ ] Phase 4: Distribution
 
-**Current step:** 0.2 Create the workspace
+**Current step:** 1.1 `core` types
 
 ---
 
@@ -244,6 +247,7 @@ Begin with: *"Current step: X.Y (name). Status: … Problem/goal today: …"*
 | 2026-12-09 | Package names prefixed `wheelie-` | A package named `core` would clash with Rust's built-in `core` crate; prefix is also the crates.io convention |
 | 2026-12-09 | Repo lives on ext4 (`~/projects/wheelie`), not NTFS | NTFS breaks git file modes, slows cargo builds, and the path had a space |
 | 2026-12-09 | Add dependencies only when first used (workspace entry + member entry as a pair) | Cargo's `unused_dependencies` and `unused_workspace_dependencies` lints warn otherwise; manifests stay truthful |
+| 2026-12-09 | CI on GitHub Actions with `dtolnay/rust-toolchain` + `Swatinem/rust-cache` | Same checks as local; cached builds; standard Rust setup |
 
 ---
 
