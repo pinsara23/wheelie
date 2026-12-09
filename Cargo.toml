@@ -1,0 +1,20 @@
+[workspace]
+resolver = "3"
+members = ["crates/backends","crates/core", "crates/daemon", "crates/ui"]
+
+[workspace.package]
+version = "0.1.0"
+edition = "2024"
+rust-version = "1.85"
+license = "MIT OR Apache-2.0"
+authors = ["Pinsara Sarathchandra"]
+repository = "https://github.com/pinsara23/wheelie"
+
+[workspace.dependencies]
+
+
+# Third-party crates go here in later steps.
+
+
+[workspace.lints.rust]
+unsafe_code = "forbid"
