@@ -119,9 +119,6 @@ cargo test
 
 Issues, ideas and pull requests are welcome, especially backends for desktops I can't test myself. Please run `cargo fmt` and `cargo clippy` before opening a PR.
 
-## License
-
-Dual-licensed under [MIT](LICENSE-MIT) or [Apache-2.0](LICENSE-APACHE), at your option.
 
 ## Author
 
