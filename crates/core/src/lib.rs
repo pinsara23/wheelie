@@ -2,6 +2,13 @@
 //! wheel navigation. Contains no desktop or GUI code.
 
 #![warn(missing_docs)]
+pub mod group;
+
+pub use group::group_by_app;
+
+pub mod mru;
+
+pub use mru::MruList;
 
 /// Number of slices on the wheel. When more apps are open than this,
 /// the last slice becomes "More…".

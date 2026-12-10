@@ -10,16 +10,16 @@
 | | |
 |---|---|
 | **Phase** | 1: MVP (X11) |
-| **Current step** | 1.2 Grouping windows by app + MRU ordering |
-| **Status** | Not started. Step 1.1 complete (core types on `feat/1.1-core-types`). |
-| **Branch** | `feat/1.1-core-types` (next: `feat/1.2-grouping-mru`) |
+| **Current step** | 1.3 Slice assignment (8 + "More…") and Tab/Shift+Tab/1–8 navigation |
+| **Status** | Not started. Step 1.2 complete (`group_by_app` + `MruList`, 9 tests passing). |
+| **Branch** | `feat/1.2-grouping-mru` (next: `feat/1.3-slices-navigation`) |
 | **Last updated** | 2026-12-10 |
 
 ### Next actions
-1. Push `feat/1.1-core-types`, open the PR, merge when CI is green
-2. `git switch main && git pull && git branch -d feat/1.1-core-types`
-3. `git switch -c feat/1.2-grouping-mru`
-4. Step 1.2: a function that turns a list of `Window`s (MRU order) into `Vec<AppGroup>`, plus unit tests
+1. Push `feat/1.2-grouping-mru`, open the PR, merge when CI is green
+2. `git switch main && git pull && git branch -d feat/1.2-grouping-mru`
+3. `git switch -c feat/1.3-slices-navigation`
+4. Step 1.3: turn `Vec<AppGroup>` into at most 8 `Slice`s (slice 8 = `More` when there are 9+ apps), plus Tab / Shift+Tab / 1–8 selection logic with tests for 0, 1, 8 and 9+ apps
 
 ### Blockers / open questions
 - None
@@ -35,6 +35,8 @@
 | 0.2 Workspace | 2026-12-09 | `530151f` `chore: set up cargo workspace with four crates`, merged via PR from `chore/0.2-workspace` | 4 crates, edition 2024, resolver 3, MSRV 1.85, workspace lints, LICENSE-MIT + LICENSE-APACHE, `docs/PROJECT_GUIDE.md` |
 | 0.3 CI | 2026-12-10 | `ci: add GitHub Actions workflow for fmt, clippy and test` + `docs: add progress log and update project guide`, PR from `ci/0.3-github-actions` | `.github/workflows/ci.yml` + README badge; first CI run green |
 | 1.1 Core types | 2026-12-10 | `feat(core): add Window, AppGroup and Slice types`, PR from `feat/1.1-core-types` | `WindowId` newtype, `Window`, `AppGroup`, `Slice` enum (`App` / `More`), `SLICE_COUNT = 8`; `#![warn(missing_docs)]` in core; template `add()` removed |
+| 1.2a Grouping | 2026-12-10 | `feat(core): group windows by app in MRU order` | `crates/core/src/group.rs`: `group_by_app(Vec<Window>) -> Vec<AppGroup>`; 4 tests |
+| 1.2b MRU tracker | 2026-12-10 | `feat(core): add MRU list for window focus order`, PR from `feat/1.2-grouping-mru` | `crates/core/src/mru.rs`: `MruList` with `new`, `focus`, `remove`, `ids`, `sort`; 5 tests (9 total in core) |
 
 ---
 
@@ -56,6 +58,11 @@ Technical discoveries, gotchas and things that worked or didn't. Add to this, do
 | 2026-12-10 | Rust | `#![warn(missing_docs)]` at the top of `core/src/lib.rs` + clippy's `-D warnings` in CI = a missing doc comment on any public item fails the build. Kept to `core` only for now. |
 | 2026-12-10 | Design | `WindowId` wraps `u64` (X11 IDs are `u32`) to leave room for other backends' handles. `Window.workspace` is `Option<u32>`: `None` = sticky / all workspaces. |
 | 2026-12-10 | Design | Core types own their data (`String`, `Vec`), not `&str`, so no lifetimes are needed and values can move freely between backend, core and UI. |
+| 2026-12-10 | Design | Grouping keeps order with a `Vec<AppGroup>` plus a `HashMap<String, usize>` (app ID → index). A `HashMap` alone would lose the MRU order. |
+| 2026-12-10 | Rust | `match map.get(&k) { Some(&i) => ..., None => map.insert(...) }` compiles: `&i` copies the value out, so the borrow of the map has ended by the time `insert` runs. |
+| 2026-12-10 | Rust | `sort_by_key` is a stable sort. `MruList::sort` relies on that: never-focused windows (key `usize::MAX`) keep their original order at the end. |
+| 2026-12-10 | Testing | Writing tests first with `todo!()` as the function body compiles, then fails, then goes green: an easy TDD loop. `use super::*` in a test module also brings in the parent's `use` imports. |
+| 2026-12-10 | Workflow | Switched to Claude giving complete code per step with simple explanations (first Rust project). Project instructions and guide section 6 updated. |
 
 ---
 
@@ -83,6 +90,20 @@ Technical discoveries, gotchas and things that worked or didn't. Add to this, do
 | Ownership: `String` vs `&str` | 1.1 | Owned fields avoid lifetimes; moving a struct moves its data. Book ch. 4 |
 | `const`, `usize` | 1.1 | Compile-time constants; `usize` is the type for lengths/indexes. Book ch. 3.1 |
 | Doc comments + crate attributes | 1.1 | `//!` crate docs, `///` item docs, `#![...]` applies to the whole crate. View with `cargo doc --open`. |
+| Modules (`mod`, `pub use`) | 1.2a | `pub mod group;` loads `group.rs`; `pub use` re-exports so users write `wheelie_core::group_by_app`. Book ch. 7 |
+| `let mut` | 1.2a | Variables are immutable unless marked `mut`. Book ch. 3.1 |
+| `Vec`, `HashMap` | 1.2a | Growable list; key → value map. Book ch. 8 |
+| Moving, borrowing, cloning | 1.2a | `for x in vec` moves items out; `&x` borrows to look; `.clone()` copies when you need a value twice. Book ch. 4 |
+| `match` | 1.2a | Like `switch`, but every case must be handled. Book ch. 6.2 |
+| Implicit return | 1.2a | The last expression without `;` is the function's return value. Book ch. 3.3 |
+| Iterators + closures | 1.2a | `.iter().map(\|w\| ...).collect()`; `\|args\| body` is an inline function. Book ch. 13 |
+| `todo!()` + TDD | 1.2a | Placeholder that compiles and panics when run; write tests first. |
+| `impl` blocks, methods | 1.2b | Methods live in `impl Type { ... }`; `Self` = the type. Book ch. 5.3 |
+| `&self` vs `&mut self` | 1.2b | Read-only vs mutating methods, checked at compile time. Book ch. 5.3 |
+| Private fields (encapsulation) | 1.2b | `order` has no `pub`, so callers must use `focus` / `remove`, which keep the list free of duplicates. |
+| `Default` | 1.2b | `#[derive(Default)]` + `Self::default()` gives an empty value; satisfies clippy's `new_without_default`. |
+| Slices (`&[T]`, `&mut [T]`) | 1.2b | A borrowed view into a `Vec`; cheap to return, no copying. Book ch. 4.3 |
+| `retain`, `position`, `sort_by_key`, `unwrap_or` | 1.2b | Keep matching items; find an index; stable sort by key; fallback value for `None`. |
 
 ---
 
@@ -96,10 +117,19 @@ Technical discoveries, gotchas and things that worked or didn't. Add to this, do
 | 2026-12-09 | `warning: unused workspace dependency` in root `Cargo.toml` | Same lint for `[workspace.dependencies]` | Emptied `[workspace.dependencies]` (comment placeholder only) |
 | 2026-12-09 | `git add .` failed: `'crates/core/' does not have a commit checked out` | `cargo new` created a nested `.git` in `crates/core` | `rm -rf crates/core/.git crates/core/.gitignore` |
 | 2026-12-09 | `LICENSE-MIT` missing from the 0.2 commit | File was never saved in the editor | Created it with `cat > LICENSE-MIT <<'EOF' ... EOF`, then `git commit --amend --no-edit` (safe because not yet pushed) |
+| 2026-12-10 | Hints-only teaching was too hard as a first Rust project | No Rust background yet | Switched to complete code per step with simple explanations |
 
 ---
 
 ## 📓 Session log
+
+### 2026-12-10: Step 1.2 grouping + MRU
+- Switched the workflow: Claude now gives complete code with simple explanations (project instructions + guide section 6 updated)
+- Split step 1.2 into **1.2a** and **1.2b**
+- **1.2a:** new module `group.rs` with `group_by_app` (a `Vec` + `HashMap` index keeps MRU order); 4 tests written first with `todo!()`
+- **1.2b:** new module `mru.rs` with `MruList` (`focus`, `remove`, `ids`, `sort`); 5 tests
+- 9 tests passing; fmt and clippy clean
+- **Next:** step 1.3 slice assignment + navigation
 
 ### 2026-12-10: Step 1.1 core types
 - Branched `feat/1.1-core-types` from `main`
@@ -118,4 +148,4 @@ Technical discoveries, gotchas and things that worked or didn't. Add to this, do
 ### 2026-12-09: Planning
 - Finalised the idea, name (Wheelie), controls, architecture and roadmap
 - Created the GitHub repo and README; set up the Claude project
-- **Next:** step 1.1 Install Rust
+- **Next:** step 0.1 Install Rust
