@@ -10,15 +10,16 @@
 | | |
 |---|---|
 | **Phase** | 1: MVP (X11) |
-| **Current step** | 1.1 `core` types (`Window`, `AppGroup`, `Slice`) |
-| **Status** | Not started. Phase 0 complete: workspace on `main`, CI green. |
-| **Branch** | `main` (next: `feat/1.1-core-types`) |
+| **Current step** | 1.2 Grouping windows by app + MRU ordering |
+| **Status** | Not started. Step 1.1 complete (core types on `feat/1.1-core-types`). |
+| **Branch** | `feat/1.1-core-types` (next: `feat/1.2-grouping-mru`) |
 | **Last updated** | 2026-12-10 |
 
 ### Next actions
-1. Make sure the 0.3 PR is merged, then `git switch main && git pull && git branch -d ci/0.3-github-actions`
-2. `git switch -c feat/1.1-core-types`
-3. Step 1.1: replace the template `add()` in `crates/core/src/lib.rs` with the `Window`, `AppGroup` and `Slice` types, with doc comments
+1. Push `feat/1.1-core-types`, open the PR, merge when CI is green
+2. `git switch main && git pull && git branch -d feat/1.1-core-types`
+3. `git switch -c feat/1.2-grouping-mru`
+4. Step 1.2: a function that turns a list of `Window`s (MRU order) into `Vec<AppGroup>`, plus unit tests
 
 ### Blockers / open questions
 - None
@@ -33,6 +34,7 @@
 | 0.1 Install Rust | 2026-12-09 | (no repo changes) | rustc/cargo 1.100.1 stable, rustfmt 1.11.0, clippy 0.1.100; rust-analyzer + Even Better TOML in VS Code; format-on-save enabled |
 | 0.2 Workspace | 2026-12-09 | `530151f` `chore: set up cargo workspace with four crates`, merged via PR from `chore/0.2-workspace` | 4 crates, edition 2024, resolver 3, MSRV 1.85, workspace lints, LICENSE-MIT + LICENSE-APACHE, `docs/PROJECT_GUIDE.md` |
 | 0.3 CI | 2026-12-10 | `ci: add GitHub Actions workflow for fmt, clippy and test` + `docs: add progress log and update project guide`, PR from `ci/0.3-github-actions` | `.github/workflows/ci.yml` + README badge; first CI run green |
+| 1.1 Core types | 2026-12-10 | `feat(core): add Window, AppGroup and Slice types`, PR from `feat/1.1-core-types` | `WindowId` newtype, `Window`, `AppGroup`, `Slice` enum (`App` / `More`), `SLICE_COUNT = 8`; `#![warn(missing_docs)]` in core; template `add()` removed |
 
 ---
 
@@ -51,6 +53,9 @@ Technical discoveries, gotchas and things that worked or didn't. Add to this, do
 | 2026-12-09 | Cargo | `cargo new` runs `git init` if the new crate's **parent folder doesn't exist yet** (it did for `crates/core`, created first, but not for the others). Use `cargo new --vcs none` inside the repo. |
 | 2026-12-09 | Cargo | A virtual workspace manifest must set `resolver` explicitly (`"3"` for edition 2024). `cargo new` inside a workspace adds the crate to `members` automatically. |
 | 2026-12-09 | Licensing | GitHub's "add a license" created a single Apache `LICENSE`. For the Rust-style dual license it was renamed with `git mv LICENSE LICENSE-APACHE` and `LICENSE-MIT` added. |
+| 2026-12-10 | Rust | `#![warn(missing_docs)]` at the top of `core/src/lib.rs` + clippy's `-D warnings` in CI = a missing doc comment on any public item fails the build. Kept to `core` only for now. |
+| 2026-12-10 | Design | `WindowId` wraps `u64` (X11 IDs are `u32`) to leave room for other backends' handles. `Window.workspace` is `Option<u32>`: `None` = sticky / all workspaces. |
+| 2026-12-10 | Design | Core types own their data (`String`, `Vec`), not `&str`, so no lifetimes are needed and values can move freely between backend, core and UI. |
 
 ---
 
@@ -70,6 +75,14 @@ Technical discoveries, gotchas and things that worked or didn't. Add to this, do
 | Unit tests (`#[cfg(test)]`, `#[test]`) | 0.2 | Template `it_works` test in each `lib.rs`; run with `cargo test`. Book ch. 11 |
 | Dual licensing (SPDX `MIT OR Apache-2.0`) | 0.2 | Users pick either; Apache adds a patent grant. Rust ecosystem convention. |
 | CI with GitHub Actions | 0.3 | Workflow YAML → jobs on fresh VMs → steps (`run:` / `uses:`). Same fmt/clippy/test commands as local. |
+| Structs (named fields, `pub` fields) | 1.1 | Fields are private by default even on a `pub struct`. Book ch. 5 |
+| Newtype pattern (tuple struct) | 1.1 | `struct WindowId(pub u64)`: type safety at zero runtime cost. Book ch. 20.3 |
+| `#[derive]` traits | 1.1 | `Debug`, `Clone`, `Copy`, `PartialEq`/`Eq`, `Hash`. `Copy` only for types without heap data (no `String`/`Vec`). Book appendix C |
+| Enums with data | 1.1 | `Slice::App(AppGroup)` / `Slice::More(Vec<AppGroup>)`; handled with `match` later. Book ch. 6 |
+| `Option<T>` | 1.1 | `Some(x)` / `None` instead of null. Book ch. 6.1 |
+| Ownership: `String` vs `&str` | 1.1 | Owned fields avoid lifetimes; moving a struct moves its data. Book ch. 4 |
+| `const`, `usize` | 1.1 | Compile-time constants; `usize` is the type for lengths/indexes. Book ch. 3.1 |
+| Doc comments + crate attributes | 1.1 | `//!` crate docs, `///` item docs, `#![...]` applies to the whole crate. View with `cargo doc --open`. |
 
 ---
 
@@ -88,6 +101,12 @@ Technical discoveries, gotchas and things that worked or didn't. Add to this, do
 
 ## 📓 Session log
 
+### 2026-12-10: Step 1.1 core types
+- Branched `feat/1.1-core-types` from `main`
+- Replaced the template in `crates/core/src/lib.rs` with `SLICE_COUNT`, `WindowId`, `Window`, `AppGroup` and `Slice`, all documented; added `#![warn(missing_docs)]`
+- fmt, clippy (`-D warnings`), build and test all clean (core now has 0 tests; real tests start in 1.2)
+- **Next:** step 1.2 grouping + MRU ordering
+
 ### 2026-12-09 → 12-10: Phase 0 setup
 - **0.1:** Rust 1.100.1 already installed; added rust-analyzer component, VS Code extensions and format-on-save; verified with a throwaway `hello-rust` project
 - Moved the repo from NTFS to `~/projects/wheelie` (ext4)
@@ -99,4 +118,4 @@ Technical discoveries, gotchas and things that worked or didn't. Add to this, do
 ### 2026-12-09: Planning
 - Finalised the idea, name (Wheelie), controls, architecture and roadmap
 - Created the GitHub repo and README; set up the Claude project
-- **Next:** step 0.1 Install Rust
+- **Next:** step 1.1 Install Rust
