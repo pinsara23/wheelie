@@ -130,7 +130,7 @@ Each step is small, teaches specific Rust concepts, and ends with a commit. **Do
 | # | Step | Rust concepts | Done when |
 |---|---|---|---|
 | 1.1 | `core` types: `Window`, `AppGroup`, `Slice` | structs, enums, derive, ownership | Types compile, with doc comments |
-| 1.2 | Grouping windows by app + MRU ordering | `Vec`, `HashMap`, iterators, closures, borrowing | Unit tests pass |
+| 1.2 | Grouping windows by app (1.2a `group_by_app`) + MRU ordering (1.2b `MruList`) | `Vec`, `HashMap`, iterators, closures, borrowing, `impl` methods | Unit tests pass |
 | 1.3 | Slice assignment (8 + "More…") and Tab/Shift+Tab/1–8 navigation | pattern matching, `Option`, modular arithmetic | Unit tests cover edge cases (0, 1, 8, 9+ apps) |
 | 1.4 | `WindowBackend` trait | traits, trait objects vs generics | Trait compiles, plus a mock backend for tests |
 | 1.5 | X11 backend: list + activate windows | external crates, error handling (`Result`, `?`, `thiserror`) | Small test binary prints windows and can focus one |
@@ -177,7 +177,7 @@ Each step is small, teaches specific Rust concepts, and ends with a commit. **Do
 - Idiomatic, safe Rust. **No `unsafe`**: enforced by `unsafe_code = "forbid"` in `[workspace.lints.rust]`. Every crate opts in with `[lints] workspace = true`.
 - `cargo fmt` and `cargo clippy --workspace --all-targets -- -D warnings` must pass before every commit. `cargo build` should also be free of cargo manifest warnings.
 - No `unwrap()` / `expect()` in library code; use `Result` and `?`. They're OK in tests.
-- Public items get `///` doc comments.
+- Public items get `///` doc comments (`#![warn(missing_docs)]` enforces this in `core`).
 - Keep `core` free of GTK, X11 and tokio dependencies.
 - Add a dependency only in the step that first uses it: the version goes in `[workspace.dependencies]` and `name.workspace = true` goes in the member crate, at the same time.
 - Create new crates with `cargo new --vcs none` (the repo already has git).
@@ -204,11 +204,11 @@ Each step is small, teaches specific Rust concepts, and ends with a commit. **Do
 
 ## 6. How to work with Claude on this project
 
-- **Teach, don't just do:** one small step at a time, explaining the Rust concepts used.
-- **Let me write the code first.** Give hints and review my code. Full solutions only when I ask or I'm stuck.
-- Wait for me to confirm each step works before moving on.
+- **I'm new to Rust; Wheelie is my first Rust project.**
+- **Give complete code for each step**, with simple, plain-language explanations of what each part does and every new Rust concept. (Changed 2026-12-10: previously "let me write the code first, give hints".)
+- One small step at a time; wait for me to confirm each step works before moving on.
 - Always end a step with: what I learned, the commit message, and the next step.
-- Keep explanations concise. Use links to the Rust Book or docs for deeper reading.
+- Keep explanations simple and concise. Use links to the Rust Book or docs for deeper reading.
 - If a decision in section 2 needs to change, say so explicitly and add it to the decision log.
 
 ### Starting a new chat
@@ -224,11 +224,13 @@ Begin with: *"Current step: X.Y (name). Status: … Problem/goal today: …"*
   - [x] 0.2 Workspace created (`530151f`)
   - [x] 0.3 CI (GitHub Actions green)
 - [ ] Phase 1: MVP (X11)
+  - [x] 1.1 `core` types
+  - [ ] 1.2 Grouping + MRU (1.2a done, 1.2b in progress)
 - [ ] Phase 2: More desktops + config
 - [ ] Phase 3: GNOME + polish
 - [ ] Phase 4: Distribution
 
-**Current step:** 1.1 `core` types
+**Current step:** 1.2b MRU tracker (`MruList`)
 
 ---
 
@@ -248,6 +250,8 @@ Begin with: *"Current step: X.Y (name). Status: … Problem/goal today: …"*
 | 2026-12-09 | Repo lives on ext4 (`~/projects/wheelie`), not NTFS | NTFS breaks git file modes, slows cargo builds, and the path had a space |
 | 2026-12-09 | Add dependencies only when first used (workspace entry + member entry as a pair) | Cargo's `unused_dependencies` and `unused_workspace_dependencies` lints warn otherwise; manifests stay truthful |
 | 2026-12-09 | CI on GitHub Actions with `dtolnay/rust-toolchain` + `Swatinem/rust-cache` | Same checks as local; cached builds; standard Rust setup |
+| 2026-12-10 | Claude gives complete code per step with simple explanations (was: hints first) | First Rust project; hints-only was too slow to learn from |
+| 2026-12-10 | Step 1.2 split into 1.2a `group_by_app` and 1.2b `MruList` | Smaller steps; grouping and focus tracking are separate concerns |
 
 ---
 
