@@ -5,6 +5,7 @@ use std::os::unix::net::UnixListener as StdUnixListener;
 use std::path::PathBuf;
 use std::sync::MutexGuard;
 use std::thread::{self, JoinHandle};
+use std::time::Instant;
 
 use anyhow::{Context, Result, anyhow};
 use async_channel::Sender;
@@ -70,6 +71,7 @@ async fn run(listener: StdUnixListener, daemon: &Shared, to_ui: &Sender<UiComman
 /// Reads one request, answers it, and returns `true` if the daemon
 /// should stop.
 async fn serve(stream: UnixStream, daemon: &Shared, to_ui: &Sender<UiCommand>) -> Result<bool> {
+    let requested = Instant::now();
     let (reader, mut writer) = stream.into_split();
     let mut line = String::new();
     if BufReader::new(reader).read_line(&mut line).await? == 0 {
@@ -87,7 +89,7 @@ async fn serve(stream: UnixStream, daemon: &Shared, to_ui: &Sender<UiCommand>) -
             let wheel = lock(daemon)?.wheel();
             match wheel {
                 Ok(wheel) => {
-                    to_ui.send(UiCommand::Show(wheel)).await?;
+                    to_ui.send(UiCommand::Show { wheel, requested }).await?;
                     Response::Ok
                 }
                 Err(err) => Response::Error(err.to_string()),

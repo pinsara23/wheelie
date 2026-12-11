@@ -3,6 +3,7 @@
 
 use std::cell::RefCell;
 use std::rc::Rc;
+use std::time::{Duration, Instant};
 
 use gdk4_x11::X11Surface;
 use gtk::prelude::*;
@@ -13,10 +14,18 @@ use wheelie_ui::{KeyAction, SliceView, WHEEL_SIZE, WheelWidget, on_press, on_rel
 
 use crate::Shared;
 
+/// How often to check whether Alt is still held while the wheel is open.
+const ALT_POLL: Duration = Duration::from_millis(25);
+
 /// Messages from the socket server to the GTK side.
 pub enum UiCommand {
     /// Open the wheel (or, if it's already open, move to the next slice).
-    Show(Wheel),
+    Show {
+        /// The wheel to show.
+        wheel: Wheel,
+        /// When the `wheelie show` request arrived, for timing.
+        requested: Instant,
+    },
     /// Stop the daemon.
     Quit,
 }
@@ -51,13 +60,13 @@ impl Ui {
     /// Handles one message from the socket server.
     pub fn run_command(self: &Rc<Self>, command: UiCommand) {
         match command {
-            UiCommand::Show(wheel) => self.show(wheel),
+            UiCommand::Show { wheel, requested } => self.show(wheel, requested),
             UiCommand::Quit => self.app.quit(),
         }
     }
 
     /// Opens the wheel, or moves to the next slice if it's already open.
-    fn show(self: &Rc<Self>, wheel: Wheel) {
+    fn show(self: &Rc<Self>, wheel: Wheel, requested: Instant) {
         if self.open.borrow().is_some() {
             self.handle(KeyAction::Next);
             return;
@@ -101,7 +110,29 @@ impl Ui {
 
         // Once the window is on screen, centre it and give it focus.
         let ui = Rc::clone(self);
-        window.connect_map(move |window| ui.place(window));
+        window.connect_map(move |window| {
+            ui.place(window);
+            eprintln!(
+                "wheelie-daemon: wheel shown {} ms after the request",
+                requested.elapsed().as_millis()
+            );
+        });
+
+        // Opened with Alt held (the Alt+Tab shortcut): switch as soon as
+        // Alt is released, even if the key release never reaches us.
+        if self.alt_held() {
+            let ui = Rc::clone(self);
+            glib::timeout_add_local(ALT_POLL, move || {
+                if ui.open.borrow().is_none() {
+                    return glib::ControlFlow::Break;
+                }
+                if ui.alt_held() {
+                    return glib::ControlFlow::Continue;
+                }
+                ui.handle(KeyAction::Confirm);
+                glib::ControlFlow::Break
+            });
+        }
 
         let open = OpenWheel {
             wheel,
@@ -153,6 +184,15 @@ impl Ui {
                 refresh(open);
             }
         }
+    }
+
+    /// `true` while an Alt key is held down.
+    fn alt_held(&self) -> bool {
+        self.daemon
+            .lock()
+            .ok()
+            .and_then(|daemon| daemon.backend().pointer().ok())
+            .is_some_and(|pointer| pointer.alt_held)
     }
 
     /// Closes the wheel, if it's open.
