@@ -1,6 +1,8 @@
 //! Builds the wheel widget: slices drawn with cairo, icons on top.
 
+use std::cell::Cell;
 use std::path::PathBuf;
+use std::rc::Rc;
 
 use gtk::prelude::*;
 use gtk::{cairo, gdk};
@@ -45,54 +47,83 @@ pub fn load_css() {
     }
 }
 
-/// Builds the wheel for up to [`SLICE_COUNT`] slices, with `selected`
-/// highlighted.
-pub fn wheel_widget(slices: &[SliceView], selected: Option<usize>) -> gtk::Widget {
-    let filled = slices.len().min(SLICE_COUNT);
+/// The wheel on screen. Cheap to clone: clones share the same widgets.
+#[derive(Debug, Clone)]
+pub struct WheelWidget {
+    root: gtk::Overlay,
+    area: gtk::DrawingArea,
+    label: gtk::Label,
+    selected: Rc<Cell<Option<usize>>>,
+}
 
-    // Layer 1: the slices, drawn with cairo.
-    let area = gtk::DrawingArea::builder()
-        .content_width(WHEEL_SIZE)
-        .content_height(WHEEL_SIZE)
-        .build();
-    area.set_draw_func(move |_, cr, width, height| {
-        if let Err(err) = draw_slices(cr, width, height, filled, selected) {
-            eprintln!("wheelie: drawing failed: {err}");
+impl WheelWidget {
+    /// Builds the wheel for up to [`SLICE_COUNT`] slices.
+    pub fn new(slices: &[SliceView]) -> Self {
+        let filled = slices.len().min(SLICE_COUNT);
+        let selected = Rc::new(Cell::new(None));
+
+        // Layer 1: the slices, drawn with cairo. The draw function reads
+        // the current selection every time GTK repaints.
+        let area = gtk::DrawingArea::builder()
+            .content_width(WHEEL_SIZE)
+            .content_height(WHEEL_SIZE)
+            .build();
+        let selected_for_draw = Rc::clone(&selected);
+        area.set_draw_func(move |_, cr, width, height| {
+            if let Err(err) = draw_slices(cr, width, height, filled, selected_for_draw.get()) {
+                eprintln!("wheelie: drawing failed: {err}");
+            }
+        });
+
+        // Layer 2: icons, placed at exact positions.
+        let layer = gtk::Fixed::new();
+        let centre = f64::from(WHEEL_SIZE) / 2.0;
+        let icon_radius = (OUTER_RADIUS + INNER_RADIUS) / 2.0;
+        let half_icon = f64::from(ICON_SIZE) / 2.0;
+
+        for (index, slice) in slices.iter().take(SLICE_COUNT).enumerate() {
+            let image = match &slice.icon {
+                Some(path) => gtk::Image::from_file(path),
+                None => gtk::Image::from_icon_name(FALLBACK_ICON),
+            };
+            image.set_pixel_size(ICON_SIZE);
+            let (x, y) = point_on_circle(centre, centre, icon_radius, slice_middle(index));
+            layer.put(&image, x - half_icon, y - half_icon);
         }
-    });
 
-    // Layer 2: icons and the centre label, placed at exact positions.
-    let layer = gtk::Fixed::new();
-    let centre = f64::from(WHEEL_SIZE) / 2.0;
-    let icon_radius = (OUTER_RADIUS + INNER_RADIUS) / 2.0;
-    let half_icon = f64::from(ICON_SIZE) / 2.0;
+        // Layer 3: the text in the centre hub.
+        let label = gtk::Label::new(None);
+        label.add_css_class("wheel-label");
+        label.set_halign(gtk::Align::Center);
+        label.set_valign(gtk::Align::Center);
+        label.set_justify(gtk::Justification::Center);
+        label.set_max_width_chars(16);
+        label.set_ellipsize(gtk::pango::EllipsizeMode::End);
 
-    for (index, slice) in slices.iter().take(SLICE_COUNT).enumerate() {
-        let image = match &slice.icon {
-            Some(path) => gtk::Image::from_file(path),
-            None => gtk::Image::from_icon_name(FALLBACK_ICON),
-        };
-        image.set_pixel_size(ICON_SIZE);
-        let (x, y) = point_on_circle(centre, centre, icon_radius, slice_middle(index));
-        layer.put(&image, x - half_icon, y - half_icon);
+        let root = gtk::Overlay::new();
+        root.set_child(Some(&area));
+        root.add_overlay(&layer);
+        root.add_overlay(&label);
+
+        Self {
+            root,
+            area,
+            label,
+            selected,
+        }
     }
 
-    let label_text = selected
-        .and_then(|i| slices.get(i))
-        .map(|s| s.label.as_str())
-        .unwrap_or("");
-    let label = gtk::Label::new(Some(label_text));
-    label.add_css_class("wheel-label");
-    label.set_halign(gtk::Align::Center);
-    label.set_valign(gtk::Align::Center);
-    label.set_max_width_chars(14);
-    label.set_ellipsize(gtk::pango::EllipsizeMode::End);
+    /// The widget to put in a window.
+    pub fn widget(&self) -> &gtk::Overlay {
+        &self.root
+    }
 
-    let overlay = gtk::Overlay::new();
-    overlay.set_child(Some(&area));
-    overlay.add_overlay(&layer);
-    overlay.add_overlay(&label);
-    overlay.upcast()
+    /// Highlights slice `index` (or none) and shows `text` in the hub.
+    pub fn show_selection(&self, index: Option<usize>, text: &str) {
+        self.selected.set(index);
+        self.label.set_text(text);
+        self.area.queue_draw();
+    }
 }
 
 /// Draws the hub and the 8 slices; `filled` of them hold apps.
