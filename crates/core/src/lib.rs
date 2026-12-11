@@ -10,6 +10,10 @@ pub mod mru;
 
 pub use mru::MruList;
 
+pub mod slices;
+
+pub use slices::assign_slices;
+
 /// Number of slices on the wheel. When more apps are open than this,
 /// the last slice becomes "More…".
 pub const SLICE_COUNT: usize = 8;
