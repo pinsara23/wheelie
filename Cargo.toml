@@ -29,3 +29,8 @@ wheelie-ui = { path = "crates/ui" }
 
 [workspace.lints.rust]
 unsafe_code = "forbid"
+
+[profile.release]
+lto = true
+codegen-units = 1
+strip = true
