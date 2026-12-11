@@ -10,19 +10,21 @@
 | | |
 |---|---|
 | **Phase** | 1: MVP (X11) |
-| **Current step** | 1.8 GTK4 window that draws an 8-slice wheel |
-| **Status** | Not started. Step 1.7 complete: icon lookup finds the right `.desktop` file and icon for VS Code, Firefox (snap) and Terminal (42 tests passing). |
-| **Branch** | `feat/1.7-icon-lookup` (next: `feat/1.8-gtk-wheel`) |
+| **Current step** | 1.9 Keyboard handling: Tab, Shift+Tab, `` ` ``, 1–8, Esc, Alt release |
+| **Status** | Not started. Step 1.8 complete: a GTK4 window draws the 8-slice wheel with real app icons, transparent background, previous app highlighted (45 tests passing). |
+| **Branch** | `feat/1.8-gtk-wheel` (next: `feat/1.9-keyboard`) |
 | **Last updated** | 2026-12-11 |
 
 ### Next actions
-1. Push `feat/1.7-icon-lookup`, open the PR, merge when CI is green
-2. `git switch main && git pull && git branch -d feat/1.7-icon-lookup`
-3. `git switch -c feat/1.8-gtk-wheel`
-4. Step 1.8: `sudo apt install libgtk-4-dev`; add `gtk4` to `wheelie-ui`; add the `libgtk-4-dev` install step to CI; draw a static 8-slice wheel with app icons (from `IconFinder`) in a GTK4 window
+1. Push `feat/1.8-gtk-wheel`, open the PR, check the CI run installs GTK and goes green, merge
+2. `git switch main && git pull && git branch -d feat/1.8-gtk-wheel`
+3. `git switch -c feat/1.9-keyboard`
+4. Step 1.9: keep the `Wheel` in shared state (`Rc<RefCell<Wheel>>`), add a GTK key controller (Tab / Shift+Tab / 1–8 / `` ` `` / Esc / Alt release), redraw on change, return the chosen window when Alt is released
 
 ### Blockers / open questions
-- None
+- Wheel window opens at the top-left of the screen (undecorated GTK4 windows can't position themselves). Centre it later (X11 move request in 1.11, layer-shell on Wayland in Phase 2).
+- Centre label shows the raw app ID (`firefox_firefox`). Nicer: the `.desktop` `Name=` value (e.g. "Firefox"). Small follow-up for `IconFinder`.
+- Dark slices are hard to see on dark backgrounds; consider a thin outline (or leave for Phase 2 themes).
 
 ---
 
@@ -43,6 +45,7 @@
 | 1.5 X11 backend | 2026-12-11 | `feat(backends): add X11 backend for listing and focusing windows` + `feat(backends): add x11_list example`, PR from `feat/1.5-x11-backend` | `crates/backends/src/x11.rs`: `X11Backend` (`connect`, EWMH properties, `_NET_ACTIVE_WINDOW` / `_NET_CLOSE_WINDOW` requests); `examples/x11_list.rs`; 3 pure-helper tests (30 total). Dep: `x11rb = "0.14"` (0.14.0). **Tested on the real Xorg session:** lists 4 windows and focusing by ID works |
 | 1.6 X11 events | 2026-12-11 | `feat(backends): add live window events with subscribe()` + `feat(backends): add x11_watch example`, PR from `feat/1.6-x11-events` | `WindowEvent` (`Opened` / `Closed` / `Focused`) + `subscribe() -> Receiver<WindowEvent>` in the trait; X11 watcher thread on a second connection listening to root `PropertyNotify`; `MockBackend::with_events`; `diff_clients`; `examples/x11_watch.rs`; 4 new tests (34 total). **Tested live:** focus, open and close all reported and MRU order updated |
 | 1.7 Icon lookup | 2026-12-11 | `feat(backends): find app icons from .desktop files and icon themes` + `feat(backends): add x11_icons example`, PR from `feat/1.7-icon-lookup` | `crates/backends/src/icons.rs`: `IconFinder` (`new`, `with_dirs`, `entry_for`, `find`), `DesktopEntry`, scored matching, theme/pixmaps resolution; `examples/x11_icons.rs`; 8 tests (42 total). No new deps. **Tested live:** correct `.desktop` + icon for VS Code, Firefox (snap) and Terminal |
+| 1.8 GTK4 wheel | 2026-12-11 | `build: raise MSRV to 1.92 and add gtk4` + `ci: install GTK 4 before building` + `feat(ui): draw the 8-slice wheel with GTK4` + `feat(ui): add wheel_demo example`, PR from `feat/1.8-gtk-wheel` | `crates/ui/src/geometry.rs` (`slice_angles`, `slice_middle`, `point_on_circle`, 3 tests), `crates/ui/src/wheel.rs` (`SliceView`, `wheel_widget`, `load_css`, cairo `draw_slices`); `examples/wheel_demo.rs`; 45 tests total. Deps: `gtk = { package = "gtk4", version = "0.11" }` (0.11.5), `wheelie-backends` as a dev-dependency of ui. System: `libgtk-4-dev` (GTK 4.14.5). **Tested live:** wheel shows VS Code, Firefox, Terminal icons; slice 2 (Firefox) highlighted with its name in the hub; transparent background works |
 
 ---
 
@@ -93,6 +96,13 @@ Technical discoveries, gotchas and things that worked or didn't. Add to this, do
 | 2026-12-11 | Icons | Real results on Ubuntu 24.04: VS Code → `/usr/share/applications/com.microsoft.VSCode.desktop` (file-name match, beats `com.microsoft.VSCode.UrlHandler.desktop`) → `/usr/share/pixmaps/vscode.png`; snap Firefox → `/var/lib/snapd/desktop/applications/firefox_firefox.desktop` → absolute `Icon=/snap/firefox/current/default256.png`; Terminal → `org.gnome.Terminal.desktop` (loose "terminal" match) → `/usr/share/icons/hicolor/scalable/apps/org.gnome.Terminal.svg`. |
 | 2026-12-11 | Icons | Search folders: `$XDG_DATA_HOME` (or `~/.local/share`), every `$XDG_DATA_DIRS` entry, plus `/var/lib/snapd/desktop` and the Flatpak export dirs (deduplicated). Icon themes searched: hicolor → Yaru → Adwaita, sizes scalable → 48x48, `.svg` before `.png`, then `/usr/share/pixmaps`. Simplified vs the full icon-theme spec (no `index.theme` inheritance); good enough so far. |
 | 2026-12-11 | Icons | Not yet handled: the `_NET_WM_ICON` fallback for apps with no `.desktop` file (planned for later), and a generic fallback icon (the UI will provide one in 1.8). |
+| 2026-12-11 | Cargo | **MSRV raised 1.85 → 1.92**: `gtk4` 0.11 declares `rust-version = 1.92`. Locked decision updated in the guide. |
+| 2026-12-11 | GTK | `gtk4` 0.11.5 (with glib/gio/cairo 0.22) builds against Ubuntu 24.04's GTK 4.14.5 with default features. Renamed in the workspace as `gtk = { package = "gtk4", ... }` so code uses `gtk::`. First build ~25 s. |
+| 2026-12-11 | GTK | Wheel = `gtk::Overlay` of a `DrawingArea` (cairo: 8 ring segments via `arc` + `arc_negative`, numbers, hub) + a `gtk::Fixed` with `gtk::Image`s at computed positions + a centre `Label`. Missing icons fall back to the `application-x-executable` theme icon. |
+| 2026-12-11 | GTK | Transparent window: CSS `window { background: transparent; }` + `decorated(false)` works on GNOME Xorg (compositor on). Without a compositor (e.g. Xvfb) the background is black. |
+| 2026-12-11 | GTK | An undecorated GTK4 window opens at the top-left of the screen; GTK4 has no API to position windows. Centring needs an X11 request (later) or layer-shell on Wayland. |
+| 2026-12-11 | CI | CI needs `sudo apt-get update && sudo apt-get install -y libgtk-4-dev` before any cargo step now that `wheelie-ui` links GTK. |
+| 2026-12-11 | Testing | Geometry is pure and unit-tested (float comparisons with a tolerance, never `==`); the drawing itself was checked by rendering on a virtual X server (Xvfb + `xwd`) before handing over, then on the real desktop. |
 
 ---
 
@@ -175,6 +185,15 @@ Technical discoveries, gotchas and things that worked or didn't. Add to this, do
 | `flat_map`, `filter_map`, `split_once`, `rsplit` | 1.7 | Flatten nested lists; map and drop `None`s; split `key=value`; split from the end. |
 | Temporaries and borrows | 1.7 | A function returning a borrow of its input needs that input stored in a variable first (error E0716 otherwise). |
 | String continuation `\` | 1.7 | `"\` at a line end continues the string without the newline. |
+| C library bindings (`gtk4` crate) | 1.8 | Rust crates that call a C library; need the system `-dev` package to build (`libgtk-4-dev`). https://gtk-rs.org/gtk4-rs/stable/latest/book/ |
+| Renaming a dependency (`package = ...`) | 1.8 | `gtk = { package = "gtk4", ... }` lets code use `gtk::` instead of `gtk4::`. |
+| `[dev-dependencies]` | 1.8 | Only for tests and examples; keeps the library free of X11. |
+| Preludes (`use gtk::prelude::*`) | 1.8 | Imports all of a crate's traits at once, so their methods become available. |
+| GTK builders, event loop, `connect_activate` | 1.8 | `X::builder().prop(..).build()`; `app.run()` runs until quit; closures registered with `connect_*` are called by GTK. |
+| `move` closures stored by a library | 1.8 | `set_draw_func(move \|..\| ..)` may run many times later, so it must own what it uses (here `Copy` values). |
+| `upcast()` and widget inheritance | 1.8 | Every `Overlay` *is a* `Widget`; `upcast()` converts to the general type. |
+| Floats: `f64`, `as f64`, `f64::from`, tolerance compares | 1.8 | No automatic number conversions; never compare floats with `==` in tests. |
+| cairo drawing with `Result` | 1.8 | `arc`, `arc_negative`, `close_path`, `fill()?`, `show_text()?`; errors bubble up with `?` and are printed, not panicked. |
 
 ---
 
@@ -189,4 +208,88 @@ Technical discoveries, gotchas and things that worked or didn't. Add to this, do
 | 2026-12-09 | `git add .` failed: `'crates/core/' does not have a commit checked out` | `cargo new` created a nested `.git` in `crates/core` | `rm -rf crates/core/.git crates/core/.gitignore` |
 | 2026-12-09 | `LICENSE-MIT` missing from the 0.2 commit | File was never saved in the editor | Created it with `cat > LICENSE-MIT <<'EOF' ... EOF`, then `git commit --amend --no-edit` (safe because not yet pushed) |
 | 2026-12-10 | Hints-only teaching was too hard as a first Rust project | No Rust background yet | Switched to complete code per step with simple explanations |
-| 2026-12-11 | `x11_list -- 1234` and `-- 1` returned `Error:
+| 2026-12-11 | `x11_list -- 1234` and `-- 1` returned `Error: WindowNotFound(...)` | Placeholder IDs, not real window IDs | Used a real ID from the list (`56623111`, Eog); the window came to the front |
+| 2026-12-11 | (Claude's draft) `error[E0716]: temporary value dropped while borrowed` in `match_score` | `last_part(&entry.id.to_lowercase())` borrowed from a temporary `String` that was freed at the end of the line | Stored the lowercase string in a variable first (fixed before handing over the code) |
+| 2026-12-11 | `gtk4` 0.11 needs a newer Rust than the workspace's MSRV 1.85 | `gtk4` 0.11 declares `rust-version = 1.92` | Raised `rust-version` to `1.92` in the root `Cargo.toml` (guide updated) |
+
+---
+
+## 📓 Session log
+
+### 2026-12-11: Step 1.8 GTK4 wheel
+- Installed `libgtk-4-dev` (GTK 4.14.5); raised MSRV to 1.92 for `gtk4` 0.11
+- Added `gtk` (renamed `gtk4` 0.11.5) and `wheelie-backends` to the workspace; `wheelie-ui` now depends on `wheelie-core` + `gtk`, with `wheelie-backends` as a dev-dependency
+- CI: new "Install GTK 4" step before the cargo steps
+- New `crates/ui/src/geometry.rs` (3 tests) and `crates/ui/src/wheel.rs` (cairo slices + icon layer + hub label + transparent CSS); template code removed from `lib.rs`
+- New `examples/wheel_demo.rs`: builds the wheel from real windows and icons
+- **Live test passed:** wheel shows VS Code / Firefox / Terminal icons, Firefox (slice 2) highlighted with its name in the hub, transparent background. Window appears at the top-left (to fix later).
+- 45 tests passing (21 core + 21 backends + 3 ui); fmt and clippy clean
+- **Next:** step 1.9 keyboard handling
+
+### 2026-12-11: Step 1.7 icon lookup
+- New `crates/backends/src/icons.rs`: `IconFinder` scans `.desktop` files once, matches app IDs with a score (StartupWMClass > file name > Icon > loose last-part match, `NoDisplay` tie-break), resolves `Icon=` via absolute path, hicolor/Yaru/Adwaita themes, then `/usr/share/pixmaps`
+- 8 new tests, including a real file-I/O test on a fake data folder in the temp dir
+- New `examples/x11_icons.rs`
+- **Live test passed:** VS Code, Firefox (snap) and Terminal all got the right `.desktop` file and icon
+- 42 tests passing (21 core + 21 backends); fmt and clippy clean
+- **Next:** step 1.8 GTK4 wheel
+
+### 2026-12-11: Step 1.6 live window events
+- Decided on std threads + `mpsc` channels for events (tokio later at 1.10)
+- Added `WindowEvent` and `subscribe()` to the `WindowBackend` trait
+- `MockBackend`: `events` field, `with_events` builder, `subscribe` replays them; 2 new tests (events in order; events keep `MruList` correct)
+- `X11Backend`: `active_window`, `watch` (runs on its own thread with a second connection), `subscribe`, `diff_clients`; 2 new tests
+- New `examples/x11_watch.rs`: live event log with the MRU order after each event
+- **Live test passed:** focus switching reorders MRU; opening and closing a VS Code window reported `opened` / `closed`
+- 34 tests passing (21 core + 13 backends); fmt and clippy clean
+- **Next:** step 1.7 icon lookup
+
+### 2026-12-11: Step 1.5 X11 backend
+- Checked the session is Xorg (`$XDG_SESSION_TYPE` = `x11`)
+- Added `x11rb = "0.14"` (0.14.0) to the root and to `wheelie-backends`
+- New `crates/backends/src/x11.rs`: `X11Backend::connect`, window listing from `_NET_CLIENT_LIST_STACKING` with type/skip-taskbar filtering, `WM_CLASS` → app ID, `_NET_WM_NAME` / `WM_NAME` → title, `_NET_WM_DESKTOP` → workspace; `activate` / `close` via EWMH client messages; 3 tests for the pure helpers
+- New `examples/x11_list.rs`: prints windows, a wheel preview, and focuses a window by ID
+- **Real desktop test passed:** 4 windows listed (VS Code, Firefox, Eog, Terminal), correct wheel preview, focusing Eog by ID worked
+- 30 tests passing (21 core + 9 backends); fmt and clippy clean
+- **Next:** step 1.6 live window events
+
+### 2026-12-11: Step 1.4 backend trait
+- Added the first real dependencies: `wheelie-core` (path) and `thiserror` (2.0.21) in the root and in `wheelie-backends`
+- Replaced the template in `crates/backends/src/lib.rs` with the `WindowBackend` trait and `BackendError`
+- New `mock.rs` with `MockBackend`; 6 tests, including generics vs `Box<dyn>` and a full list → group → slices → wheel → activate pipeline
+- 27 tests passing (21 core + 6 backends); build warning-free; fmt and clippy clean
+- **Next:** step 1.5 X11 backend
+
+### 2026-12-11: Step 1.3 slices + navigation
+- Split step 1.3 into **1.3a** and **1.3b**
+- **1.3a:** new module `slices.rs` with `assign_slices` (8 apps max; 9+ → 7 apps + `More`); 5 tests covering 0, 1, 8, 9 and 12 apps
+- **1.3b:** new module `wheel.rs` with `Wheel` (`select_next`, `select_prev`, `select_number`, `selected`), opens on the previous app; 7 tests
+- 21 tests passing; fmt and clippy clean
+- **Next:** step 1.4 `WindowBackend` trait
+
+### 2026-12-10: Step 1.2 grouping + MRU
+- Switched the workflow: Claude now gives complete code with simple explanations (project instructions + guide section 6 updated)
+- Split step 1.2 into **1.2a** and **1.2b**
+- **1.2a:** new module `group.rs` with `group_by_app` (a `Vec` + `HashMap` index keeps MRU order); 4 tests written first with `todo!()`
+- **1.2b:** new module `mru.rs` with `MruList` (`focus`, `remove`, `ids`, `sort`); 5 tests
+- 9 tests passing; fmt and clippy clean
+- **Next:** step 1.3 slice assignment + navigation
+
+### 2026-12-10: Step 1.1 core types
+- Branched `feat/1.1-core-types` from `main`
+- Replaced the template in `crates/core/src/lib.rs` with `SLICE_COUNT`, `WindowId`, `Window`, `AppGroup` and `Slice`, all documented; added `#![warn(missing_docs)]`
+- fmt, clippy (`-D warnings`), build and test all clean (core now has 0 tests; real tests start in 1.2)
+- **Next:** step 1.2 grouping + MRU ordering
+
+### 2026-12-09 → 12-10: Phase 0 setup
+- **0.1:** Rust 1.100.1 already installed; added rust-analyzer component, VS Code extensions and format-on-save; verified with a throwaway `hello-rust` project
+- Moved the repo from NTFS to `~/projects/wheelie` (ext4)
+- **0.2:** created the workspace (edition 2024, resolver 3, MSRV 1.85, `unsafe_code = "forbid"`), crates `wheelie-core`, `wheelie-backends`, `wheelie-daemon`, `wheelie-ui` (+ `wheelie` bin); fixed cargo's unused-dependency warnings; removed a nested `.git`; dual license; committed `530151f` and merged the PR
+- **0.3:** added `.github/workflows/ci.yml` (fmt, clippy, test) and the README CI badge; first CI run green. **Phase 0 complete.**
+- Updated the guide: edition 2024, `wheelie-` package names, ext4 location, add-dependencies-when-used rule
+- **Next:** step 1.1 `core` types
+
+### 2026-12-09: Planning
+- Finalised the idea, name (Wheelie), controls, architecture and roadmap
+- Created the GitHub repo and README; set up the Claude project
+- **Next:** step 0.1 Install Rust
