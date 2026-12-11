@@ -1,14 +1,17 @@
 //! A fake backend that keeps windows in memory, for tests.
 
+use std::sync::mpsc::{self, Receiver};
+
 use wheelie_core::{Window, WindowId};
 
-use crate::{BackendError, WindowBackend};
+use crate::{BackendError, WindowBackend, WindowEvent};
 
 /// In-memory backend for tests: no real desktop needed.
 #[derive(Debug, Clone, Default)]
 pub struct MockBackend {
     windows: Vec<Window>,
     active: Option<WindowId>,
+    events: Vec<WindowEvent>,
 }
 
 impl MockBackend {
@@ -17,7 +20,14 @@ impl MockBackend {
         Self {
             windows,
             active: None,
+            events: Vec::new(),
         }
+    }
+
+    /// Sets the events that [`WindowBackend::subscribe`] will deliver.
+    pub fn with_events(mut self, events: Vec<WindowEvent>) -> Self {
+        self.events = events;
+        self
     }
 
     /// The window most recently activated, if any.
@@ -55,12 +65,21 @@ impl WindowBackend for MockBackend {
         }
         Ok(())
     }
+
+    fn subscribe(&self) -> Result<Receiver<WindowEvent>, BackendError> {
+        let (tx, rx) = mpsc::channel();
+        for &event in &self.events {
+            // Can't fail: we still hold `rx`.
+            let _ = tx.send(event);
+        }
+        Ok(rx)
+    }
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
-    use wheelie_core::{Slice, Wheel, assign_slices, group_by_app};
+    use wheelie_core::{MruList, Slice, Wheel, assign_slices, group_by_app};
 
     fn win(id: u64, app_id: &str) -> Window {
         Window {
@@ -138,6 +157,42 @@ mod tests {
         backend.activate(target)?;
 
         assert_eq!(backend.active(), Some(WindowId(2)));
+        Ok(())
+    }
+
+    #[test]
+    fn subscribe_delivers_events_in_order() -> Result<(), BackendError> {
+        let events = vec![
+            WindowEvent::Opened(WindowId(4)),
+            WindowEvent::Focused(WindowId(4)),
+            WindowEvent::Closed(WindowId(1)),
+        ];
+        let backend = sample().with_events(events.clone());
+
+        let received: Vec<WindowEvent> = backend.subscribe()?.iter().collect();
+        assert_eq!(received, events);
+        Ok(())
+    }
+
+    #[test]
+    fn events_keep_mru_order_up_to_date() -> Result<(), BackendError> {
+        let backend = sample().with_events(vec![
+            WindowEvent::Focused(WindowId(1)),
+            WindowEvent::Focused(WindowId(2)),
+            WindowEvent::Focused(WindowId(3)),
+            WindowEvent::Closed(WindowId(2)),
+        ]);
+
+        let mut mru = MruList::new();
+        for event in backend.subscribe()?.iter() {
+            match event {
+                WindowEvent::Focused(id) => mru.focus(id),
+                WindowEvent::Closed(id) => mru.remove(id),
+                WindowEvent::Opened(_) => {}
+            }
+        }
+
+        assert_eq!(mru.ids(), &[WindowId(3), WindowId(1)]);
         Ok(())
     }
 }
