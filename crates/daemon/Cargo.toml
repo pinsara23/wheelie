@@ -9,6 +9,10 @@ authors.workspace = true
 repository.workspace = true
 
 [dependencies]
+wheelie-core.workspace = true
+wheelie-backends.workspace = true
+tokio.workspace = true
+anyhow.workspace = true
 
 
 [lints]
