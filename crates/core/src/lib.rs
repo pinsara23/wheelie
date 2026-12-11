@@ -3,19 +3,14 @@
 
 #![warn(missing_docs)]
 pub mod group;
-
-pub use group::group_by_app;
-
+pub mod ipc;
 pub mod mru;
-
-pub use mru::MruList;
-
 pub mod slices;
-
-pub use slices::assign_slices;
-
 pub mod wheel;
 
+pub use group::group_by_app;
+pub use mru::MruList;
+pub use slices::assign_slices;
 pub use wheel::Wheel;
 
 /// Number of slices on the wheel. When more apps are open than this,
