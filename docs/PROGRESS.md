@@ -10,16 +10,16 @@
 | | |
 |---|---|
 | **Phase** | 1: MVP (X11) |
-| **Current step** | 1.5 X11 backend: list + activate windows |
-| **Status** | Not started. Step 1.4 complete (`WindowBackend` trait + `MockBackend`, 27 tests passing). |
-| **Branch** | `feat/1.4-backend-trait` (next: `feat/1.5-x11-backend`) |
+| **Current step** | 1.7 Icon lookup from `.desktop` files |
+| **Status** | Not started. Step 1.6 complete: live open/close/focus events from X11 keep an `MruList` in real focus order (34 tests passing). |
+| **Branch** | `feat/1.6-x11-events` (next: `feat/1.7-icon-lookup`) |
 | **Last updated** | 2026-12-11 |
 
 ### Next actions
-1. Push `feat/1.4-backend-trait`, open the PR, merge when CI is green
-2. `git switch main && git pull && git branch -d feat/1.4-backend-trait`
-3. `git switch -c feat/1.5-x11-backend`
-4. Step 1.5: `x11` module in `crates/backends` using `x11rb` (EWMH `_NET_CLIENT_LIST`, `WM_CLASS`, `_NET_WM_NAME`, `_NET_ACTIVE_WINDOW`), plus a small test binary that prints windows and focuses one. Run it on the Xorg session.
+1. Push `feat/1.6-x11-events`, open the PR, merge when CI is green
+2. `git switch main && git pull && git branch -d feat/1.6-x11-events`
+3. `git switch -c feat/1.7-icon-lookup`
+4. Step 1.7: find each app's `.desktop` file (`/usr/share/applications`, `~/.local/share/applications`, `/var/lib/snapd/desktop/applications`, Flatpak exports), match by `StartupWMClass` or file name (case-insensitive), read `Icon=`, resolve it to an icon file path. Must handle `firefox_firefox` (snap), `com.microsoft.VSCode`, `Gnome-terminal`, `Eog`.
 
 ### Blockers / open questions
 - None
@@ -40,6 +40,8 @@
 | 1.3a Slices | 2026-12-11 | `feat(core): assign app groups to wheel slices` | `crates/core/src/slices.rs`: `assign_slices` (≤8 apps → one slice each; 9+ → 7 apps + `More`); 5 tests |
 | 1.3b Navigation | 2026-12-11 | `feat(core): add wheel navigation for Tab, Shift+Tab and number keys`, PR from `feat/1.3-slices-navigation` | `crates/core/src/wheel.rs`: `Wheel` with `select_next`, `select_prev`, `select_number`, `selected`; opens on slice 2; 7 tests (21 total in core) |
 | 1.4 Backend trait | 2026-12-11 | `feat(backends): add WindowBackend trait and mock backend`, PR from `feat/1.4-backend-trait` | `crates/backends/src/lib.rs`: `WindowBackend` (`name`, `list_windows`, `activate`, `close`) + `BackendError` (thiserror); `mock.rs`: `MockBackend`; 6 tests incl. full pipeline. Deps: `wheelie-core` (path) + `thiserror = "2"` (2.0.21) |
+| 1.5 X11 backend | 2026-12-11 | `feat(backends): add X11 backend for listing and focusing windows` + `feat(backends): add x11_list example`, PR from `feat/1.5-x11-backend` | `crates/backends/src/x11.rs`: `X11Backend` (`connect`, EWMH properties, `_NET_ACTIVE_WINDOW` / `_NET_CLOSE_WINDOW` requests); `examples/x11_list.rs`; 3 pure-helper tests (30 total). Dep: `x11rb = "0.14"` (0.14.0). **Tested on the real Xorg session:** lists 4 windows and focusing by ID works |
+| 1.6 X11 events | 2026-12-11 | `feat(backends): add live window events with subscribe()` + `feat(backends): add x11_watch example`, PR from `feat/1.6-x11-events` | `WindowEvent` (`Opened` / `Closed` / `Focused`) + `subscribe() -> Receiver<WindowEvent>` in the trait; X11 watcher thread on a second connection listening to root `PropertyNotify`; `MockBackend::with_events`; `diff_clients`; `examples/x11_watch.rs`; 4 new tests (34 total). **Tested live:** focus, open and close all reported and MRU order updated |
 
 ---
 
@@ -74,6 +76,18 @@ Technical discoveries, gotchas and things that worked or didn't. Add to this, do
 | 2026-12-11 | Design | The daemon will hold the backend as `Box<dyn WindowBackend>` (chosen at runtime); generic `<B: WindowBackend>` functions are fine where the type is known at compile time. |
 | 2026-12-11 | Cargo | `thiserror = "2"` resolved to 2.0.21. `wheelie-core` added to `[workspace.dependencies]` as `{ path = "crates/core" }`; `cargo build` stayed warning-free, confirming both deps count as used. |
 | 2026-12-11 | Testing | `MockBackend` lives in normal (non-test) code so the daemon's tests can use it later. The full-pipeline test (list → group → slices → wheel → activate) is the first test across crates. |
+| 2026-12-11 | X11 | `x11rb` 0.14.0 is pure Rust (`RustConnection`), so no system packages are needed and CI is unchanged. Atoms are fetched once with `atom_manager!`, placed in a private `mod atoms` so `missing_docs` doesn't complain about the generated struct. |
+| 2026-12-11 | X11 | `_NET_CLIENT_LIST_STACKING` reversed gives "most recently raised first", a good starting order. It is **not** true focus MRU; step 1.6 tracks `_NET_ACTIVE_WINDOW` changes into `MruList`. |
+| 2026-12-11 | X11 | Windows are filtered by `_NET_WM_WINDOW_TYPE` (unset, NORMAL or DIALOG) and `_NET_WM_STATE_SKIP_TASKBAR`. On GNOME Xorg this gave exactly the 4 real app windows; no panels or desktop. |
+| 2026-12-11 | X11 | Focusing works by sending a `_NET_ACTIVE_WINDOW` client message to the root window with source = 2 (pager/switcher) and `CURRENT_TIME`. Confirmed working on GNOME Xorg (mutter). |
+| 2026-12-11 | X11 | Real `WM_CLASS` values: snap Firefox = `firefox_firefox`, VS Code = `com.microsoft.VSCode`, image viewer = `Eog`, terminal = `Gnome-terminal`. Icon lookup (1.7) must match `.desktop` `StartupWMClass`, and case-insensitively. |
+| 2026-12-11 | X11 | Firefox showed workspace `all` (`_NET_WM_DESKTOP = 0xFFFFFFFF`): likely on a second monitor (GNOME puts secondary-monitor windows on all workspaces) or "Always on Visible Workspace". Handled as `workspace: None`. |
+| 2026-12-11 | X11 | X11 window IDs are printed in decimal by the example (e.g. `56623111`); `activate` checks the ID is still in the client list and returns `WindowNotFound` otherwise (verified with a fake ID). |
+| 2026-12-11 | Design | **Changed from the guide:** live events use a std `thread` + `std::sync::mpsc` channel, not an async stream. `subscribe()` is now in the trait and returns `Receiver<WindowEvent>`. tokio arrives at step 1.10 and can bridge from this channel. |
+| 2026-12-11 | X11 | The watcher uses its **own** X connection (blocking `wait_for_event` would otherwise stall listing/focusing) and selects `PROPERTY_CHANGE` on the root window. It reacts to `_NET_CLIENT_LIST_STACKING` (diff → opened/closed) and `_NET_ACTIVE_WINDOW` (→ focused). Focus `0` (desktop) is ignored. |
+| 2026-12-11 | X11 | Live test on GNOME Xorg: focus changes, a new VS Code window opening and closing were all reported correctly. A new window appears at the **end** of the MRU list until it is focused (expected: `MruList::sort` puts unknown IDs last). |
+| 2026-12-11 | X11 | The watcher thread only notices the receiver is gone on its next event (it is blocked in `wait_for_event`). Fine for now; the daemon will keep the receiver alive for its whole life. |
+| 2026-12-11 | Testing | `MockBackend::with_events` + `subscribe()` replays fixed events through a real channel; the channel closes when `subscribe` returns (sender dropped), so `rx.iter().collect()` finishes. |
 
 ---
 
@@ -132,6 +146,20 @@ Technical discoveries, gotchas and things that worked or didn't. Add to this, do
 | Trait objects, `Box<dyn Trait>` | 1.4 | Type chosen at runtime; `Box` puts it on the heap because its size isn't known at compile time. Book ch. 18.2 |
 | `any`, `unwrap_err` | 1.4 | `any` = at least one item matches; `unwrap_err` gets the error out (tests only). |
 | Path dependencies | 1.4 | `{ path = "crates/core" }` uses a local crate instead of crates.io. |
+| `map_err` + `impl Trait` arguments | 1.5 | `map_err(conn_err)` converts a library's error into ours so `?` works; `fn f(e: impl Display)` accepts any displayable type. Book ch. 9.2, 10.2 |
+| `From` / `TryFrom` | 1.5 | `u64::from(u32)` can't fail; `u32::try_from(u64)` returns a `Result` because it can. https://doc.rust-lang.org/std/convert/ |
+| Importing a trait for its methods (`as _`) | 1.5 | `use ...::ConnectionExt as _;` adds methods like `get_property` without importing the name. |
+| `ok_or_else`, `copied`, `filter` on `Option` | 1.5 | Turn `None` into an error; copy a `&u32` into a `u32`; keep `Some` only if a condition holds. |
+| Byte strings, `from_utf8_lossy` | 1.5 | `b"text"` is `&[u8]`; `String::from_utf8_lossy` turns bytes into text without crashing. |
+| Cargo examples, `main` returning `Result` | 1.5 | `examples/x.rs` run with `cargo run --example x`; `fn main() -> Result<(), Box<dyn Error>>` lets `?` work in `main`. |
+| `if let`, `enumerate`, format alignment | 1.5 | `if let Some(x) = ...` handles one case; `.enumerate()` gives `(index, item)`; `{:>10}` / `{:<24}` align columns. |
+| External macros (`atom_manager!`) | 1.5 | Crates can provide macros that generate code (here, a struct of X11 atoms). |
+| Threads (`thread::spawn`, `move` closures) | 1.6 | Runs code at the same time; `move` hands ownership of captured values to the new thread. Book ch. 16.1 |
+| Channels (`std::sync::mpsc`) | 1.6 | `let (tx, rx) = mpsc::channel();` — `tx.send(x)` on one thread, `rx.recv()` / `for x in rx` on another; ends when all senders are dropped. Book ch. 16.2 |
+| Taking `self` by value | 1.6 | `fn watch(self, ...)` consumes the struct, so the thread owns the watcher connection. |
+| `let ... else` | 1.6 | `let Ok(x) = f() else { return };` binds on match, otherwise the `else` block must leave (`return` / `continue`). |
+| Builder-style methods | 1.6 | `fn with_events(mut self, ...) -> Self` lets you chain `MockBackend::new(..).with_events(..)`. |
+| `let _ =`, `chain`, `join` | 1.6 | Deliberately ignore a result; join two iterators end to end; glue strings with a separator. |
 
 ---
 
@@ -146,10 +174,30 @@ Technical discoveries, gotchas and things that worked or didn't. Add to this, do
 | 2026-12-09 | `git add .` failed: `'crates/core/' does not have a commit checked out` | `cargo new` created a nested `.git` in `crates/core` | `rm -rf crates/core/.git crates/core/.gitignore` |
 | 2026-12-09 | `LICENSE-MIT` missing from the 0.2 commit | File was never saved in the editor | Created it with `cat > LICENSE-MIT <<'EOF' ... EOF`, then `git commit --amend --no-edit` (safe because not yet pushed) |
 | 2026-12-10 | Hints-only teaching was too hard as a first Rust project | No Rust background yet | Switched to complete code per step with simple explanations |
+| 2026-12-11 | `x11_list -- 1234` and `-- 1` returned `Error: WindowNotFound(...)` | Placeholder IDs, not real window IDs | Used a real ID from the list (`56623111`, Eog); the window came to the front |
 
 ---
 
 ## 📓 Session log
+
+### 2026-12-11: Step 1.6 live window events
+- Decided on std threads + `mpsc` channels for events (tokio later at 1.10)
+- Added `WindowEvent` and `subscribe()` to the `WindowBackend` trait
+- `MockBackend`: `events` field, `with_events` builder, `subscribe` replays them; 2 new tests (events in order; events keep `MruList` correct)
+- `X11Backend`: `active_window`, `watch` (runs on its own thread with a second connection), `subscribe`, `diff_clients`; 2 new tests
+- New `examples/x11_watch.rs`: live event log with the MRU order after each event
+- **Live test passed:** focus switching reorders MRU; opening and closing a VS Code window reported `opened` / `closed`
+- 34 tests passing (21 core + 13 backends); fmt and clippy clean
+- **Next:** step 1.7 icon lookup
+
+### 2026-12-11: Step 1.5 X11 backend
+- Checked the session is Xorg (`$XDG_SESSION_TYPE` = `x11`)
+- Added `x11rb = "0.14"` (0.14.0) to the root and to `wheelie-backends`
+- New `crates/backends/src/x11.rs`: `X11Backend::connect`, window listing from `_NET_CLIENT_LIST_STACKING` with type/skip-taskbar filtering, `WM_CLASS` → app ID, `_NET_WM_NAME` / `WM_NAME` → title, `_NET_WM_DESKTOP` → workspace; `activate` / `close` via EWMH client messages; 3 tests for the pure helpers
+- New `examples/x11_list.rs`: prints windows, a wheel preview, and focuses a window by ID
+- **Real desktop test passed:** 4 windows listed (VS Code, Firefox, Eog, Terminal), correct wheel preview, focusing Eog by ID worked
+- 30 tests passing (21 core + 9 backends); fmt and clippy clean
+- **Next:** step 1.6 live window events
 
 ### 2026-12-11: Step 1.4 backend trait
 - Added the first real dependencies: `wheelie-core` (path) and `thiserror` (2.0.21) in the root and in `wheelie-backends`
