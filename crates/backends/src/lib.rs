@@ -1,14 +1,36 @@
-pub fn add(left: u64, right: u64) -> u64 {
-    left + right
+//! Window backends for Wheelie: the [`WindowBackend`] trait that every
+//! desktop backend implements, plus a [`MockBackend`] for tests.
+
+#![warn(missing_docs)]
+
+pub mod mock;
+
+pub use mock::MockBackend;
+
+use wheelie_core::{Window, WindowId};
+
+/// Errors a window backend can return.
+#[derive(Debug, thiserror::Error)]
+pub enum BackendError {
+    /// No window with this ID exists (it may have just been closed).
+    #[error("window {0:?} not found")]
+    WindowNotFound(WindowId),
+    /// Could not talk to the display server.
+    #[error("display server connection failed: {0}")]
+    Connection(String),
 }
 
-#[cfg(test)]
-mod tests {
-    use super::*;
+/// What Wheelie needs from a desktop: list, focus and close windows.
+pub trait WindowBackend {
+    /// Short name of the backend, e.g. `"x11"`.
+    fn name(&self) -> &'static str;
 
-    #[test]
-    fn it_works() {
-        let result = add(2, 2);
-        assert_eq!(result, 4);
-    }
+    /// Returns all normal (switchable) windows.
+    fn list_windows(&self) -> Result<Vec<Window>, BackendError>;
+
+    /// Raises and focuses a window.
+    fn activate(&mut self, id: WindowId) -> Result<(), BackendError>;
+
+    /// Asks a window to close.
+    fn close(&mut self, id: WindowId) -> Result<(), BackendError>;
 }
