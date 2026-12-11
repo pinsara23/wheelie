@@ -1,0 +1,46 @@
+name: Release
+
+on:
+  push:
+    tags: ["v*"]
+
+permissions:
+  contents: write
+
+jobs:
+  release:
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Install GTK 4
+        run: sudo apt-get update && sudo apt-get install -y libgtk-4-dev
+
+      - uses: dtolnay/rust-toolchain@stable
+      - uses: Swatinem/rust-cache@v2
+
+      - name: Test
+        run: cargo test --workspace
+
+      - name: Build
+        run: cargo build --release
+
+      - name: Package
+        run: |
+          dir="wheelie-${GITHUB_REF_NAME}"
+          archive="${dir}-x86_64-linux.tar.gz"
+          mkdir -p "$dir/bin" "$dir/scripts"
+          cp target/release/wheelie target/release/wheelie-daemon "$dir/bin/"
+          cp scripts/wheelie-on.sh scripts/wheelie-off.sh "$dir/scripts/"
+          chmod +x "$dir"/bin/* "$dir"/scripts/*
+          cp README.md CHANGELOG.md LICENSE-MIT LICENSE-APACHE "$dir/"
+          tar czf "$archive" "$dir"
+          sha256sum "$archive" > "$archive.sha256"
+
+      - name: Publish the GitHub release
+        uses: softprops/action-gh-release@v2
+        with:
+          files: |
+            wheelie-*.tar.gz
+            wheelie-*.tar.gz.sha256
+          generate_release_notes: true
