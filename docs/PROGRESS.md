@@ -10,16 +10,16 @@
 | | |
 |---|---|
 | **Phase** | 1: MVP (X11) |
-| **Current step** | 1.7 Icon lookup from `.desktop` files |
-| **Status** | Not started. Step 1.6 complete: live open/close/focus events from X11 keep an `MruList` in real focus order (34 tests passing). |
-| **Branch** | `feat/1.6-x11-events` (next: `feat/1.7-icon-lookup`) |
+| **Current step** | 1.8 GTK4 window that draws an 8-slice wheel |
+| **Status** | Not started. Step 1.7 complete: icon lookup finds the right `.desktop` file and icon for VS Code, Firefox (snap) and Terminal (42 tests passing). |
+| **Branch** | `feat/1.7-icon-lookup` (next: `feat/1.8-gtk-wheel`) |
 | **Last updated** | 2026-12-11 |
 
 ### Next actions
-1. Push `feat/1.6-x11-events`, open the PR, merge when CI is green
-2. `git switch main && git pull && git branch -d feat/1.6-x11-events`
-3. `git switch -c feat/1.7-icon-lookup`
-4. Step 1.7: find each app's `.desktop` file (`/usr/share/applications`, `~/.local/share/applications`, `/var/lib/snapd/desktop/applications`, Flatpak exports), match by `StartupWMClass` or file name (case-insensitive), read `Icon=`, resolve it to an icon file path. Must handle `firefox_firefox` (snap), `com.microsoft.VSCode`, `Gnome-terminal`, `Eog`.
+1. Push `feat/1.7-icon-lookup`, open the PR, merge when CI is green
+2. `git switch main && git pull && git branch -d feat/1.7-icon-lookup`
+3. `git switch -c feat/1.8-gtk-wheel`
+4. Step 1.8: `sudo apt install libgtk-4-dev`; add `gtk4` to `wheelie-ui`; add the `libgtk-4-dev` install step to CI; draw a static 8-slice wheel with app icons (from `IconFinder`) in a GTK4 window
 
 ### Blockers / open questions
 - None
@@ -42,6 +42,7 @@
 | 1.4 Backend trait | 2026-12-11 | `feat(backends): add WindowBackend trait and mock backend`, PR from `feat/1.4-backend-trait` | `crates/backends/src/lib.rs`: `WindowBackend` (`name`, `list_windows`, `activate`, `close`) + `BackendError` (thiserror); `mock.rs`: `MockBackend`; 6 tests incl. full pipeline. Deps: `wheelie-core` (path) + `thiserror = "2"` (2.0.21) |
 | 1.5 X11 backend | 2026-12-11 | `feat(backends): add X11 backend for listing and focusing windows` + `feat(backends): add x11_list example`, PR from `feat/1.5-x11-backend` | `crates/backends/src/x11.rs`: `X11Backend` (`connect`, EWMH properties, `_NET_ACTIVE_WINDOW` / `_NET_CLOSE_WINDOW` requests); `examples/x11_list.rs`; 3 pure-helper tests (30 total). Dep: `x11rb = "0.14"` (0.14.0). **Tested on the real Xorg session:** lists 4 windows and focusing by ID works |
 | 1.6 X11 events | 2026-12-11 | `feat(backends): add live window events with subscribe()` + `feat(backends): add x11_watch example`, PR from `feat/1.6-x11-events` | `WindowEvent` (`Opened` / `Closed` / `Focused`) + `subscribe() -> Receiver<WindowEvent>` in the trait; X11 watcher thread on a second connection listening to root `PropertyNotify`; `MockBackend::with_events`; `diff_clients`; `examples/x11_watch.rs`; 4 new tests (34 total). **Tested live:** focus, open and close all reported and MRU order updated |
+| 1.7 Icon lookup | 2026-12-11 | `feat(backends): find app icons from .desktop files and icon themes` + `feat(backends): add x11_icons example`, PR from `feat/1.7-icon-lookup` | `crates/backends/src/icons.rs`: `IconFinder` (`new`, `with_dirs`, `entry_for`, `find`), `DesktopEntry`, scored matching, theme/pixmaps resolution; `examples/x11_icons.rs`; 8 tests (42 total). No new deps. **Tested live:** correct `.desktop` + icon for VS Code, Firefox (snap) and Terminal |
 
 ---
 
@@ -88,6 +89,10 @@ Technical discoveries, gotchas and things that worked or didn't. Add to this, do
 | 2026-12-11 | X11 | Live test on GNOME Xorg: focus changes, a new VS Code window opening and closing were all reported correctly. A new window appears at the **end** of the MRU list until it is focused (expected: `MruList::sort` puts unknown IDs last). |
 | 2026-12-11 | X11 | The watcher thread only notices the receiver is gone on its next event (it is blocked in `wait_for_event`). Fine for now; the daemon will keep the receiver alive for its whole life. |
 | 2026-12-11 | Testing | `MockBackend::with_events` + `subscribe()` replays fixed events through a real channel; the channel closes when `subscribe` returns (sender dropped), so `rx.iter().collect()` finishes. |
+| 2026-12-11 | Icons | `.desktop` matching is scored (case-insensitive): 4 = `StartupWMClass`, 3 = file name, 2 = `Icon=` value, 1 = loose match on the last `.`/`-`/`_` part of file name, `Exec` program or icon. Ties prefer entries without `NoDisplay=true`. |
+| 2026-12-11 | Icons | Real results on Ubuntu 24.04: VS Code → `/usr/share/applications/com.microsoft.VSCode.desktop` (file-name match, beats `com.microsoft.VSCode.UrlHandler.desktop`) → `/usr/share/pixmaps/vscode.png`; snap Firefox → `/var/lib/snapd/desktop/applications/firefox_firefox.desktop` → absolute `Icon=/snap/firefox/current/default256.png`; Terminal → `org.gnome.Terminal.desktop` (loose "terminal" match) → `/usr/share/icons/hicolor/scalable/apps/org.gnome.Terminal.svg`. |
+| 2026-12-11 | Icons | Search folders: `$XDG_DATA_HOME` (or `~/.local/share`), every `$XDG_DATA_DIRS` entry, plus `/var/lib/snapd/desktop` and the Flatpak export dirs (deduplicated). Icon themes searched: hicolor → Yaru → Adwaita, sizes scalable → 48x48, `.svg` before `.png`, then `/usr/share/pixmaps`. Simplified vs the full icon-theme spec (no `index.theme` inheritance); good enough so far. |
+| 2026-12-11 | Icons | Not yet handled: the `_NET_WM_ICON` fallback for apps with no `.desktop` file (planned for later), and a generic fallback icon (the UI will provide one in 1.8). |
 
 ---
 
@@ -160,6 +165,16 @@ Technical discoveries, gotchas and things that worked or didn't. Add to this, do
 | `let ... else` | 1.6 | `let Ok(x) = f() else { return };` binds on match, otherwise the `else` block must leave (`return` / `continue`). |
 | Builder-style methods | 1.6 | `fn with_events(mut self, ...) -> Self` lets you chain `MockBackend::new(..).with_events(..)`. |
 | `let _ =`, `chain`, `join` | 1.6 | Deliberately ignore a result; join two iterators end to end; glue strings with a separator. |
+| `Path` / `PathBuf` | 1.7 | Borrowed vs owned file path (like `&str` / `String`); `join`, `file_stem`, `extension`, `is_file`, `is_absolute`, `display()`. https://doc.rust-lang.org/std/path/ |
+| File I/O (`std::fs`) | 1.7 | `read_dir`, `read_to_string`, `write`, `create_dir_all`, `remove_dir_all`; all return `Result`. Book ch. 12.2 |
+| Environment variables (`std::env`) | 1.7 | `env::var` (text) / `env::var_os` (any bytes); `unwrap_or_else` for a default. |
+| `HashSet` | 1.7 | Set of unique values; `insert` returns `false` for a duplicate, used with `retain` to dedupe. Book ch. 8 |
+| `?` on `Option` | 1.7 | Returns `None` early, just like `?` returns `Err` early on a `Result`. |
+| `max_by_key` with tuple keys | 1.7 | Tuples compare left to right: `(score, !no_display)` = best score, then tie-break. |
+| `then` / `then_some`, `is_some_and`, `as_deref` | 1.7 | `bool` → `Option`; check inside an `Option`; `Option<String>` → `Option<&str>`. |
+| `flat_map`, `filter_map`, `split_once`, `rsplit` | 1.7 | Flatten nested lists; map and drop `None`s; split `key=value`; split from the end. |
+| Temporaries and borrows | 1.7 | A function returning a borrow of its input needs that input stored in a variable first (error E0716 otherwise). |
+| String continuation `\` | 1.7 | `"\` at a line end continues the string without the newline. |
 
 ---
 
@@ -174,68 +189,4 @@ Technical discoveries, gotchas and things that worked or didn't. Add to this, do
 | 2026-12-09 | `git add .` failed: `'crates/core/' does not have a commit checked out` | `cargo new` created a nested `.git` in `crates/core` | `rm -rf crates/core/.git crates/core/.gitignore` |
 | 2026-12-09 | `LICENSE-MIT` missing from the 0.2 commit | File was never saved in the editor | Created it with `cat > LICENSE-MIT <<'EOF' ... EOF`, then `git commit --amend --no-edit` (safe because not yet pushed) |
 | 2026-12-10 | Hints-only teaching was too hard as a first Rust project | No Rust background yet | Switched to complete code per step with simple explanations |
-| 2026-12-11 | `x11_list -- 1234` and `-- 1` returned `Error: WindowNotFound(...)` | Placeholder IDs, not real window IDs | Used a real ID from the list (`56623111`, Eog); the window came to the front |
-
----
-
-## 📓 Session log
-
-### 2026-12-11: Step 1.6 live window events
-- Decided on std threads + `mpsc` channels for events (tokio later at 1.10)
-- Added `WindowEvent` and `subscribe()` to the `WindowBackend` trait
-- `MockBackend`: `events` field, `with_events` builder, `subscribe` replays them; 2 new tests (events in order; events keep `MruList` correct)
-- `X11Backend`: `active_window`, `watch` (runs on its own thread with a second connection), `subscribe`, `diff_clients`; 2 new tests
-- New `examples/x11_watch.rs`: live event log with the MRU order after each event
-- **Live test passed:** focus switching reorders MRU; opening and closing a VS Code window reported `opened` / `closed`
-- 34 tests passing (21 core + 13 backends); fmt and clippy clean
-- **Next:** step 1.7 icon lookup
-
-### 2026-12-11: Step 1.5 X11 backend
-- Checked the session is Xorg (`$XDG_SESSION_TYPE` = `x11`)
-- Added `x11rb = "0.14"` (0.14.0) to the root and to `wheelie-backends`
-- New `crates/backends/src/x11.rs`: `X11Backend::connect`, window listing from `_NET_CLIENT_LIST_STACKING` with type/skip-taskbar filtering, `WM_CLASS` → app ID, `_NET_WM_NAME` / `WM_NAME` → title, `_NET_WM_DESKTOP` → workspace; `activate` / `close` via EWMH client messages; 3 tests for the pure helpers
-- New `examples/x11_list.rs`: prints windows, a wheel preview, and focuses a window by ID
-- **Real desktop test passed:** 4 windows listed (VS Code, Firefox, Eog, Terminal), correct wheel preview, focusing Eog by ID worked
-- 30 tests passing (21 core + 9 backends); fmt and clippy clean
-- **Next:** step 1.6 live window events
-
-### 2026-12-11: Step 1.4 backend trait
-- Added the first real dependencies: `wheelie-core` (path) and `thiserror` (2.0.21) in the root and in `wheelie-backends`
-- Replaced the template in `crates/backends/src/lib.rs` with the `WindowBackend` trait and `BackendError`
-- New `mock.rs` with `MockBackend`; 6 tests, including generics vs `Box<dyn>` and a full list → group → slices → wheel → activate pipeline
-- 27 tests passing (21 core + 6 backends); build warning-free; fmt and clippy clean
-- **Next:** step 1.5 X11 backend
-
-### 2026-12-11: Step 1.3 slices + navigation
-- Split step 1.3 into **1.3a** and **1.3b**
-- **1.3a:** new module `slices.rs` with `assign_slices` (8 apps max; 9+ → 7 apps + `More`); 5 tests covering 0, 1, 8, 9 and 12 apps
-- **1.3b:** new module `wheel.rs` with `Wheel` (`select_next`, `select_prev`, `select_number`, `selected`), opens on the previous app; 7 tests
-- 21 tests passing; fmt and clippy clean
-- **Next:** step 1.4 `WindowBackend` trait
-
-### 2026-12-10: Step 1.2 grouping + MRU
-- Switched the workflow: Claude now gives complete code with simple explanations (project instructions + guide section 6 updated)
-- Split step 1.2 into **1.2a** and **1.2b**
-- **1.2a:** new module `group.rs` with `group_by_app` (a `Vec` + `HashMap` index keeps MRU order); 4 tests written first with `todo!()`
-- **1.2b:** new module `mru.rs` with `MruList` (`focus`, `remove`, `ids`, `sort`); 5 tests
-- 9 tests passing; fmt and clippy clean
-- **Next:** step 1.3 slice assignment + navigation
-
-### 2026-12-10: Step 1.1 core types
-- Branched `feat/1.1-core-types` from `main`
-- Replaced the template in `crates/core/src/lib.rs` with `SLICE_COUNT`, `WindowId`, `Window`, `AppGroup` and `Slice`, all documented; added `#![warn(missing_docs)]`
-- fmt, clippy (`-D warnings`), build and test all clean (core now has 0 tests; real tests start in 1.2)
-- **Next:** step 1.2 grouping + MRU ordering
-
-### 2026-12-09 → 12-10: Phase 0 setup
-- **0.1:** Rust 1.100.1 already installed; added rust-analyzer component, VS Code extensions and format-on-save; verified with a throwaway `hello-rust` project
-- Moved the repo from NTFS to `~/projects/wheelie` (ext4)
-- **0.2:** created the workspace (edition 2024, resolver 3, MSRV 1.85, `unsafe_code = "forbid"`), crates `wheelie-core`, `wheelie-backends`, `wheelie-daemon`, `wheelie-ui` (+ `wheelie` bin); fixed cargo's unused-dependency warnings; removed a nested `.git`; dual license; committed `530151f` and merged the PR
-- **0.3:** added `.github/workflows/ci.yml` (fmt, clippy, test) and the README CI badge; first CI run green. **Phase 0 complete.**
-- Updated the guide: edition 2024, `wheelie-` package names, ext4 location, add-dependencies-when-used rule
-- **Next:** step 1.1 `core` types
-
-### 2026-12-09: Planning
-- Finalised the idea, name (Wheelie), controls, architecture and roadmap
-- Created the GitHub repo and README; set up the Claude project
-- **Next:** step 0.1 Install Rust
+| 2026-12-11 | `x11_list -- 1234` and `-- 1` returned `Error:
