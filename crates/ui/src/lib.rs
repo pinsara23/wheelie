@@ -3,6 +3,8 @@
 #![warn(missing_docs)]
 
 pub mod geometry;
+pub mod keys;
 pub mod wheel;
 
-pub use wheel::{SliceView, WHEEL_SIZE, load_css, wheel_widget};
+pub use keys::{KeyAction, on_press, on_release};
+pub use wheel::{SliceView, WHEEL_SIZE, WheelWidget, load_css};
