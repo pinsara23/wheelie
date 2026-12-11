@@ -3,9 +3,11 @@
 
 #![warn(missing_docs)]
 
+pub mod icons;
 pub mod mock;
 pub mod x11;
 
+pub use icons::IconFinder;
 pub use mock::MockBackend;
 pub use x11::X11Backend;
 
