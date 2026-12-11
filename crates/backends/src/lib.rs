@@ -4,8 +4,10 @@
 #![warn(missing_docs)]
 
 pub mod mock;
+pub mod x11;
 
 pub use mock::MockBackend;
+pub use x11::X11Backend;
 
 use wheelie_core::{Window, WindowId};
 

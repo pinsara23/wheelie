@@ -10,16 +10,16 @@
 | | |
 |---|---|
 | **Phase** | 1: MVP (X11) |
-| **Current step** | 1.4 `WindowBackend` trait + mock backend |
-| **Status** | Not started. Step 1.3 complete (`assign_slices` + `Wheel` navigation, 21 tests passing). |
-| **Branch** | `feat/1.3-slices-navigation` (next: `feat/1.4-backend-trait`) |
+| **Current step** | 1.5 X11 backend: list + activate windows |
+| **Status** | Not started. Step 1.4 complete (`WindowBackend` trait + `MockBackend`, 27 tests passing). |
+| **Branch** | `feat/1.4-backend-trait` (next: `feat/1.5-x11-backend`) |
 | **Last updated** | 2026-12-11 |
 
 ### Next actions
-1. Push `feat/1.3-slices-navigation`, open the PR, merge when CI is green
-2. `git switch main && git pull && git branch -d feat/1.3-slices-navigation`
-3. `git switch -c feat/1.4-backend-trait`
-4. Step 1.4: `WindowBackend` trait in `crates/backends` (`list_windows`, `activate`, `close`), a `MockBackend` for tests, and the `wheelie-core` dependency in `backends`
+1. Push `feat/1.4-backend-trait`, open the PR, merge when CI is green
+2. `git switch main && git pull && git branch -d feat/1.4-backend-trait`
+3. `git switch -c feat/1.5-x11-backend`
+4. Step 1.5: `x11` module in `crates/backends` using `x11rb` (EWMH `_NET_CLIENT_LIST`, `WM_CLASS`, `_NET_WM_NAME`, `_NET_ACTIVE_WINDOW`), plus a small test binary that prints windows and focuses one. Run it on the Xorg session.
 
 ### Blockers / open questions
 - None
@@ -39,6 +39,7 @@
 | 1.2b MRU tracker | 2026-12-10 | `feat(core): add MRU list for window focus order`, PR from `feat/1.2-grouping-mru` | `crates/core/src/mru.rs`: `MruList` with `new`, `focus`, `remove`, `ids`, `sort`; 5 tests (9 total in core) |
 | 1.3a Slices | 2026-12-11 | `feat(core): assign app groups to wheel slices` | `crates/core/src/slices.rs`: `assign_slices` (≤8 apps → one slice each; 9+ → 7 apps + `More`); 5 tests |
 | 1.3b Navigation | 2026-12-11 | `feat(core): add wheel navigation for Tab, Shift+Tab and number keys`, PR from `feat/1.3-slices-navigation` | `crates/core/src/wheel.rs`: `Wheel` with `select_next`, `select_prev`, `select_number`, `selected`; opens on slice 2; 7 tests (21 total in core) |
+| 1.4 Backend trait | 2026-12-11 | `feat(backends): add WindowBackend trait and mock backend`, PR from `feat/1.4-backend-trait` | `crates/backends/src/lib.rs`: `WindowBackend` (`name`, `list_windows`, `activate`, `close`) + `BackendError` (thiserror); `mock.rs`: `MockBackend`; 6 tests incl. full pipeline. Deps: `wheelie-core` (path) + `thiserror = "2"` (2.0.21) |
 
 ---
 
@@ -69,6 +70,10 @@ Technical discoveries, gotchas and things that worked or didn't. Add to this, do
 | 2026-12-11 | Design | `Wheel::new` pre-selects slice 2 (index 1), the previous app, like Alt+Tab; with 0 or 1 slices it uses index 0. `selected_index()` returns `None` for an empty wheel. |
 | 2026-12-11 | Rust | `usize` can't go below 0 (`0 - 1` panics in debug builds). Wrap backwards with `(i + len - 1) % len`; turn 1-based key numbers into indexes with `checked_sub(1)`. |
 | 2026-12-11 | Clippy | Avoid naming a method `next` on a non-iterator type: clippy's `should_implement_trait` lint expects `Iterator`. Used `select_next` / `select_prev`. |
+| 2026-12-11 | Design | `WindowBackend` has `name`, `list_windows` (`&self`), `activate` and `close` (`&mut self`). `subscribe()` is deferred to step 1.6 because it needs async. Guide section 3 updated to match. |
+| 2026-12-11 | Design | The daemon will hold the backend as `Box<dyn WindowBackend>` (chosen at runtime); generic `<B: WindowBackend>` functions are fine where the type is known at compile time. |
+| 2026-12-11 | Cargo | `thiserror = "2"` resolved to 2.0.21. `wheelie-core` added to `[workspace.dependencies]` as `{ path = "crates/core" }`; `cargo build` stayed warning-free, confirming both deps count as used. |
+| 2026-12-11 | Testing | `MockBackend` lives in normal (non-test) code so the daemon's tests can use it later. The full-pipeline test (list → group → slices → wheel → activate) is the first test across crates. |
 
 ---
 
@@ -118,6 +123,15 @@ Technical discoveries, gotchas and things that worked or didn't. Add to this, do
 | `if` as an expression | 1.3b | `let x = if cond { 1 } else { 0 };` Book ch. 3.5 |
 | `Vec::get` | 1.3b | Returns `Option<&T>` instead of panicking like `v[i]` on a bad index. |
 | `checked_sub`, match guards | 1.3b | `checked_sub` returns `None` on underflow; `Some(i) if i < len =>` adds a condition to a match arm. Book ch. 19.2 |
+| Traits | 1.4 | `trait X { fn ...; }` = a contract; `impl X for Type` fills it in; missing methods won't compile. Book ch. 10.2 |
+| `Result<T, E>` | 1.4 | `Ok(value)` / `Err(error)`; no exceptions. Book ch. 9.2 |
+| `?` operator | 1.4 | Returns the error early, otherwise unwraps the `Ok` value. Tests can return `Result<(), E>` to use it. Book ch. 9.2 |
+| `thiserror` | 1.4 | `#[derive(thiserror::Error)]` + `#[error("...")]` writes the `Display` message for an error enum. https://docs.rs/thiserror |
+| `&'static str`, lifetimes | 1.4 | Text that lives for the whole program (string literals). Book ch. 10.3 |
+| Generics with trait bounds | 1.4 | `fn f<B: WindowBackend>(b: &B)`: one copy per concrete type, chosen at compile time. Book ch. 10.1 |
+| Trait objects, `Box<dyn Trait>` | 1.4 | Type chosen at runtime; `Box` puts it on the heap because its size isn't known at compile time. Book ch. 18.2 |
+| `any`, `unwrap_err` | 1.4 | `any` = at least one item matches; `unwrap_err` gets the error out (tests only). |
+| Path dependencies | 1.4 | `{ path = "crates/core" }` uses a local crate instead of crates.io. |
 
 ---
 
@@ -136,6 +150,13 @@ Technical discoveries, gotchas and things that worked or didn't. Add to this, do
 ---
 
 ## 📓 Session log
+
+### 2026-12-11: Step 1.4 backend trait
+- Added the first real dependencies: `wheelie-core` (path) and `thiserror` (2.0.21) in the root and in `wheelie-backends`
+- Replaced the template in `crates/backends/src/lib.rs` with the `WindowBackend` trait and `BackendError`
+- New `mock.rs` with `MockBackend`; 6 tests, including generics vs `Box<dyn>` and a full list → group → slices → wheel → activate pipeline
+- 27 tests passing (21 core + 6 backends); build warning-free; fmt and clippy clean
+- **Next:** step 1.5 X11 backend
 
 ### 2026-12-11: Step 1.3 slices + navigation
 - Split step 1.3 into **1.3a** and **1.3b**
