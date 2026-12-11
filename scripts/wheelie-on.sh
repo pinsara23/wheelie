@@ -7,8 +7,13 @@ ROOT="$(cd "$(dirname "$0")/.." && pwd)"
 STATE="${XDG_STATE_HOME:-$HOME/.local/state}/wheelie"
 BACKUP="$STATE/gnome-switcher-backup.txt"
 LOG="$STATE/daemon.log"
-WHEELIE="$ROOT/target/release/wheelie"
-DAEMON="$ROOT/target/release/wheelie-daemon"
+if [ -f "$ROOT/Cargo.toml" ]; then
+  BIN="$ROOT/target/release" # running from the source code
+else
+  BIN="$ROOT/bin" # running from a downloaded release
+fi
+WHEELIE="$BIN/wheelie"
+DAEMON="$BIN/wheelie-daemon"
 WM=org.gnome.desktop.wm.keybindings
 KEYS=(switch-applications switch-applications-backward switch-windows switch-windows-backward)
 MEDIA=org.gnome.settings-daemon.plugins.media-keys
@@ -20,8 +25,10 @@ if [ "${XDG_SESSION_TYPE:-}" != "x11" ]; then
 fi
 mkdir -p "$STATE"
 
-echo "Building Wheelie (release)..."
-cargo build --release --quiet --manifest-path "$ROOT/Cargo.toml"
+if [ -f "$ROOT/Cargo.toml" ]; then
+  echo "Building Wheelie (release)..."
+  cargo build --release --quiet --manifest-path "$ROOT/Cargo.toml"
+fi
 
 # 1. Start the daemon, unless it's already running.
 if "$WHEELIE" status >/dev/null 2>&1; then

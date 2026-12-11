@@ -6,7 +6,11 @@ set -euo pipefail
 ROOT="$(cd "$(dirname "$0")/.." && pwd)"
 STATE="${XDG_STATE_HOME:-$HOME/.local/state}/wheelie"
 BACKUP="$STATE/gnome-switcher-backup.txt"
-WHEELIE="$ROOT/target/release/wheelie"
+if [ -f "$ROOT/Cargo.toml" ]; then
+  WHEELIE="$ROOT/target/release/wheelie" # running from the source code
+else
+  WHEELIE="$ROOT/bin/wheelie" # running from a downloaded release
+fi
 WM=org.gnome.desktop.wm.keybindings
 KEYS=(switch-applications switch-applications-backward switch-windows switch-windows-backward)
 MEDIA=org.gnome.settings-daemon.plugins.media-keys

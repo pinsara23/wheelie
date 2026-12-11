@@ -4,9 +4,11 @@
 
 > A GTA V weapon-wheel style window switcher for Linux, written in Rust.
 
+![Wheelie demo: holding Alt+Tab opens a radial wheel of app icons](docs/demo.gif)
+
 Hold a key combo, tap through a radial wheel of your open apps (with their real icons), release to switch. Fast, keyboard-only, and built to work across Linux desktops.
 
-> **Status:** 🚧 Early development (pre-alpha). Nothing is usable yet. Follow along or contribute!
+> **Status:** v0.1.0, the first release. Works on **X11** sessions (tested on Ubuntu 24.04, GNOME on Xorg). Wayland support is planned.
 
 ---
 
@@ -24,18 +26,20 @@ Hold a key combo, tap through a radial wheel of your open apps (with their real 
               [ 5 ]
 ```
 
+
 ## Features
 
-### Planned for MVP
+### In v0.1.0
 - 🎯 **Radial wheel of 8 slices**, one per app, showing the app's real icon
 - ⌨️ **Keyboard-only, Alt+Tab style**: hold, tap to move, release to switch
-- 🗂️ **App grouping**: multiple windows of the same app share one slice
-- 🕑 **Most-recently-used order**: your last app is always one tap away
-- ➕ **"More…" slice**: when more than 8 apps are open, slice 8 opens a second ring
-- ⚡ **Instant**: a background daemon keeps windows and icons ready (target: < 50 ms to show)
+- 🗂️ **App grouping**: multiple windows of the same app share one slice; `` ` `` cycles through them
+- 🕑 **Most-recently-used order**: your previous app is always one tap away
+- ⚡ **Instant**: a background daemon keeps everything ready; the wheel appears in ~15 ms
+- 🖥️ **Multi-monitor aware**: opens on the monitor under your mouse
 
 ### Later
-- 🎨 Themes and a TOML config (colours, size, animation speed, sounds)
+- ➕ **"More…" ring** for when more than 8 apps are open (the slice exists, the second ring doesn't yet)
+- 🎨 Themes and a TOML config (keys, colours, size, animation speed)
 - 🖼️ Live window thumbnail in the centre hub
 - 🔎 Type-to-filter
 - 📌 Pinned favourites that launch the app if it isn't open
@@ -53,11 +57,11 @@ Hold a key combo, tap through a radial wheel of your open apps (with their real 
 | Switch to selected window | Release `Alt` |
 | Cancel | `Esc` |
 
-All keys are configurable. If your desktop already uses `Alt+Tab`, either disable its built-in switcher or set Wheelie to something like `Super+Tab`.
+`scripts/wheelie-on.sh` frees `Alt+Tab` from GNOME's own switcher and binds it to Wheelie; `scripts/wheelie-off.sh` puts everything back. Custom keys come with the config file in a later release.
 
 ## Supported desktops
 
-| Desktop / session | Backend | Status |
+| Any X11 session (incl. Ubuntu "on Xorg") | `x11rb` (EWMH) | ✅ v0.1.0 (tested on GNOME / Xorg) |
 |---|---|---|
 | Any X11 session (incl. Ubuntu "on Xorg") | `x11rb` (EWMH) | 🔨 In progress (MVP) |
 | Sway, Hyprland, other wlroots compositors | foreign-toplevel protocol / IPC | 📋 Planned |
@@ -90,30 +94,56 @@ wheelie/
 
 ## Roadmap
 
-- [ ] **Phase 1, MVP:** `core` + X11 backend + GTK4 wheel with icons, grouping and MRU order
-- [ ] **Phase 2:** wlroots (Sway/Hyprland) + KDE backends, TOML config, themes
+- [x] **Phase 1, MVP:** `core` + X11 backend + GTK4 wheel with icons, grouping and MRU order (v0.1.0)- [ ] **Phase 2:** wlroots (Sway/Hyprland) + KDE backends, TOML config, themes
 - [ ] **Phase 3:** GNOME extension, live thumbnails, type-to-filter, pinned apps
 - [ ] **Phase 4:** Packaging (`.deb`, AUR, Flatpak), docs and demo GIF
 
-## Building from source
+## Install
 
-> Not runnable yet. These steps set up the development environment.
+Wheelie needs an **X11 session**. On Ubuntu, pick "Ubuntu on Xorg" from the gear icon on the login screen.
 
-**Requirements (Ubuntu/Debian):**
+### From a release (Ubuntu 24.04 or newer, x86_64)
+
+1. Download `wheelie-v0.1.0-x86_64-linux.tar.gz` from the [Releases](https://github.com/pinsara23/wheelie/releases) page.
+2. Unpack it and turn Wheelie on:
+
+   ```bash
+   tar xzf wheelie-v0.1.0-x86_64-linux.tar.gz
+   cd wheelie-v0.1.0
+   ./scripts/wheelie-on.sh
+   ```
+
+3. Hold `Alt` and press `Tab`. To go back to GNOME's switcher: `./scripts/wheelie-off.sh`.
+
+GTK 4 is needed at runtime (`libgtk-4-1`, installed by default on Ubuntu 24.04).
+
+### From source
 
 ```bash
 sudo apt install build-essential pkg-config libgtk-4-dev
 curl --proto '=https' --tlsv1.2 -sSf https://sh.rustup.rs | sh
-```
 
-**Build and test:**
-
-```bash
 git clone https://github.com/pinsara23/wheelie.git
 cd wheelie
-cargo build
-cargo test
+./scripts/wheelie-on.sh     # builds in release mode, starts the daemon, binds Alt+Tab
 ```
+
+Run the tests with `cargo test --workspace`.
+
+### Commands
+
+| Command | What it does |
+|---|---|
+| `wheelie show` | Open the wheel (what `Alt+Tab` runs) |
+| `wheelie status` | Show the daemon's backend and apps in MRU order |
+| `wheelie quit` | Stop the daemon |
+
+### Known limitations (v0.1.0)
+
+- X11 only; Wayland sessions aren't supported yet.
+- The daemon doesn't start automatically at login: run `scripts/wheelie-on.sh` again after logging in (or `wheelie-off.sh` to give `Alt+Tab` back to GNOME).
+- The "More…" slice (9+ apps) can be selected but doesn't open a second ring yet.
+- The centre shows the app ID (e.g. `firefox_firefox`) rather than a friendly name.
 
 ## Contributing
 
