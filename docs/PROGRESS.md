@@ -10,16 +10,16 @@
 | | |
 |---|---|
 | **Phase** | 1: MVP (X11) |
-| **Current step** | 1.3 Slice assignment (8 + "More…") and Tab/Shift+Tab/1–8 navigation |
-| **Status** | Not started. Step 1.2 complete (`group_by_app` + `MruList`, 9 tests passing). |
-| **Branch** | `feat/1.2-grouping-mru` (next: `feat/1.3-slices-navigation`) |
-| **Last updated** | 2026-12-10 |
+| **Current step** | 1.4 `WindowBackend` trait + mock backend |
+| **Status** | Not started. Step 1.3 complete (`assign_slices` + `Wheel` navigation, 21 tests passing). |
+| **Branch** | `feat/1.3-slices-navigation` (next: `feat/1.4-backend-trait`) |
+| **Last updated** | 2026-12-11 |
 
 ### Next actions
-1. Push `feat/1.2-grouping-mru`, open the PR, merge when CI is green
-2. `git switch main && git pull && git branch -d feat/1.2-grouping-mru`
-3. `git switch -c feat/1.3-slices-navigation`
-4. Step 1.3: turn `Vec<AppGroup>` into at most 8 `Slice`s (slice 8 = `More` when there are 9+ apps), plus Tab / Shift+Tab / 1–8 selection logic with tests for 0, 1, 8 and 9+ apps
+1. Push `feat/1.3-slices-navigation`, open the PR, merge when CI is green
+2. `git switch main && git pull && git branch -d feat/1.3-slices-navigation`
+3. `git switch -c feat/1.4-backend-trait`
+4. Step 1.4: `WindowBackend` trait in `crates/backends` (`list_windows`, `activate`, `close`), a `MockBackend` for tests, and the `wheelie-core` dependency in `backends`
 
 ### Blockers / open questions
 - None
@@ -37,6 +37,8 @@
 | 1.1 Core types | 2026-12-10 | `feat(core): add Window, AppGroup and Slice types`, PR from `feat/1.1-core-types` | `WindowId` newtype, `Window`, `AppGroup`, `Slice` enum (`App` / `More`), `SLICE_COUNT = 8`; `#![warn(missing_docs)]` in core; template `add()` removed |
 | 1.2a Grouping | 2026-12-10 | `feat(core): group windows by app in MRU order` | `crates/core/src/group.rs`: `group_by_app(Vec<Window>) -> Vec<AppGroup>`; 4 tests |
 | 1.2b MRU tracker | 2026-12-10 | `feat(core): add MRU list for window focus order`, PR from `feat/1.2-grouping-mru` | `crates/core/src/mru.rs`: `MruList` with `new`, `focus`, `remove`, `ids`, `sort`; 5 tests (9 total in core) |
+| 1.3a Slices | 2026-12-11 | `feat(core): assign app groups to wheel slices` | `crates/core/src/slices.rs`: `assign_slices` (≤8 apps → one slice each; 9+ → 7 apps + `More`); 5 tests |
+| 1.3b Navigation | 2026-12-11 | `feat(core): add wheel navigation for Tab, Shift+Tab and number keys`, PR from `feat/1.3-slices-navigation` | `crates/core/src/wheel.rs`: `Wheel` with `select_next`, `select_prev`, `select_number`, `selected`; opens on slice 2; 7 tests (21 total in core) |
 
 ---
 
@@ -63,6 +65,10 @@ Technical discoveries, gotchas and things that worked or didn't. Add to this, do
 | 2026-12-10 | Rust | `sort_by_key` is a stable sort. `MruList::sort` relies on that: never-focused windows (key `usize::MAX`) keep their original order at the end. |
 | 2026-12-10 | Testing | Writing tests first with `todo!()` as the function body compiles, then fails, then goes green: an easy TDD loop. `use super::*` in a test module also brings in the parent's `use` imports. |
 | 2026-12-10 | Workflow | Switched to Claude giving complete code per step with simple explanations (first Rust project). Project instructions and guide section 6 updated. |
+| 2026-12-11 | Design | With 9+ apps, slices 1–7 are apps and slice 8 is `More` holding all remaining apps in MRU order (`split_off(SLICE_COUNT - 1)`). |
+| 2026-12-11 | Design | `Wheel::new` pre-selects slice 2 (index 1), the previous app, like Alt+Tab; with 0 or 1 slices it uses index 0. `selected_index()` returns `None` for an empty wheel. |
+| 2026-12-11 | Rust | `usize` can't go below 0 (`0 - 1` panics in debug builds). Wrap backwards with `(i + len - 1) % len`; turn 1-based key numbers into indexes with `checked_sub(1)`. |
+| 2026-12-11 | Clippy | Avoid naming a method `next` on a non-iterator type: clippy's `should_implement_trait` lint expects `Iterator`. Used `select_next` / `select_prev`. |
 
 ---
 
@@ -104,6 +110,14 @@ Technical discoveries, gotchas and things that worked or didn't. Add to this, do
 | `Default` | 1.2b | `#[derive(Default)]` + `Self::default()` gives an empty value; satisfies clippy's `new_without_default`. |
 | Slices (`&[T]`, `&mut [T]`) | 1.2b | A borrowed view into a `Vec`; cheap to return, no copying. Book ch. 4.3 |
 | `retain`, `position`, `sort_by_key`, `unwrap_or` | 1.2b | Keep matching items; find an index; stable sort by key; fallback value for `None`. |
+| `into_iter()` vs `iter()` | 1.3a | `into_iter()` consumes the collection and yields owned items; `iter()` only borrows them. Book ch. 13.2 |
+| Enum variants as functions | 1.3a | `.map(Slice::App)` = `.map(\|g\| Slice::App(g))`. |
+| `split_off`, early `return`, `mut` parameters | 1.3a | Cut a `Vec` in two; leave a function early; let a function change a value it owns. |
+| Ranges, `matches!` | 1.3a | `1..=n` includes `n`, `1..n` doesn't; `matches!(x, Pattern)` → `bool`, `_` = anything. |
+| Modular arithmetic (`%`) | 1.3b | `(i + 1) % len` wraps forward; `(i + len - 1) % len` wraps backward without going below 0. |
+| `if` as an expression | 1.3b | `let x = if cond { 1 } else { 0 };` Book ch. 3.5 |
+| `Vec::get` | 1.3b | Returns `Option<&T>` instead of panicking like `v[i]` on a bad index. |
+| `checked_sub`, match guards | 1.3b | `checked_sub` returns `None` on underflow; `Some(i) if i < len =>` adds a condition to a match arm. Book ch. 19.2 |
 
 ---
 
@@ -122,6 +136,13 @@ Technical discoveries, gotchas and things that worked or didn't. Add to this, do
 ---
 
 ## 📓 Session log
+
+### 2026-12-11: Step 1.3 slices + navigation
+- Split step 1.3 into **1.3a** and **1.3b**
+- **1.3a:** new module `slices.rs` with `assign_slices` (8 apps max; 9+ → 7 apps + `More`); 5 tests covering 0, 1, 8, 9 and 12 apps
+- **1.3b:** new module `wheel.rs` with `Wheel` (`select_next`, `select_prev`, `select_number`, `selected`), opens on the previous app; 7 tests
+- 21 tests passing; fmt and clippy clean
+- **Next:** step 1.4 `WindowBackend` trait
 
 ### 2026-12-10: Step 1.2 grouping + MRU
 - Switched the workflow: Claude now gives complete code with simple explanations (project instructions + guide section 6 updated)

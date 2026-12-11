@@ -11,7 +11,8 @@ authors = ["Pinsara Sarathchandra"]
 repository = "https://github.com/pinsara23/wheelie"
 
 [workspace.dependencies]
-
+wheelie-core = { path = "crates/core" }
+thiserror = "2"
 
 # Third-party crates go here in later steps.
 
