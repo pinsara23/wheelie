@@ -1,15 +1,19 @@
 //! X11 backend, using the EWMH hints that X11 window managers publish.
 
+use std::sync::mpsc::{self, Receiver, Sender};
+use std::thread;
+
 use wheelie_core::{Window, WindowId};
 use x11rb::connection::Connection;
 use x11rb::properties::WmClass;
+use x11rb::protocol::Event;
 use x11rb::protocol::xproto::{
-    Atom, AtomEnum, ClientMessageEvent, ConnectionExt as _, EventMask, GetPropertyReply,
-    Window as XWindow,
+    Atom, AtomEnum, ChangeWindowAttributesAux, ClientMessageEvent, ConnectionExt as _, EventMask,
+    GetPropertyReply, Window as XWindow,
 };
 use x11rb::rust_connection::RustConnection;
 
-use crate::{BackendError, WindowBackend};
+use crate::{BackendError, WindowBackend, WindowEvent};
 
 /// `_NET_WM_DESKTOP` value meaning "shown on all workspaces".
 const ALL_WORKSPACES: u32 = 0xFFFF_FFFF;
@@ -178,6 +182,52 @@ impl X11Backend {
             .map_err(conn_err)?;
         self.conn.flush().map_err(conn_err)
     }
+
+    /// The currently focused window, or `None` if nothing is focused.
+    fn active_window(&self) -> Result<Option<XWindow>, BackendError> {
+        let ids = self.property32(self.root, self.atoms._NET_ACTIVE_WINDOW, AtomEnum::WINDOW)?;
+        Ok(ids.first().copied().filter(|&w| w != 0))
+    }
+
+    /// Runs on the watcher thread: turns X11 property changes on the root
+    /// window into [`WindowEvent`]s. Returns when the X connection fails or
+    /// the receiver is dropped.
+    fn watch(self, tx: Sender<WindowEvent>) {
+        let mut clients = self.client_ids().unwrap_or_default();
+        let mut active = self.active_window().unwrap_or_default();
+
+        loop {
+            let Ok(event) = self.conn.wait_for_event() else {
+                return;
+            };
+            let Event::PropertyNotify(change) = event else {
+                continue;
+            };
+
+            let mut events = Vec::new();
+            if change.atom == self.atoms._NET_CLIENT_LIST_STACKING {
+                let Ok(now) = self.client_ids() else { return };
+                events = diff_clients(&clients, &now);
+                clients = now;
+            } else if change.atom == self.atoms._NET_ACTIVE_WINDOW {
+                let Ok(now) = self.active_window() else {
+                    return;
+                };
+                if now != active {
+                    if let Some(window) = now {
+                        events.push(WindowEvent::Focused(WindowId(u64::from(window))));
+                    }
+                    active = now;
+                }
+            }
+
+            for event in events {
+                if tx.send(event).is_err() {
+                    return; // Nobody is listening any more.
+                }
+            }
+        }
+    }
 }
 
 impl WindowBackend for X11Backend {
@@ -208,6 +258,35 @@ impl WindowBackend for X11Backend {
         let data = [x11rb::CURRENT_TIME, 2, 0, 0, 0];
         self.send_request(window, self.atoms._NET_CLOSE_WINDOW, data)
     }
+
+    fn subscribe(&self) -> Result<Receiver<WindowEvent>, BackendError> {
+        // The watcher gets its own connection, so it can wait for events
+        // without blocking this one.
+        let watcher = X11Backend::connect()?;
+        let attributes = ChangeWindowAttributesAux::new().event_mask(EventMask::PROPERTY_CHANGE);
+        watcher
+            .conn
+            .change_window_attributes(watcher.root, &attributes)
+            .map_err(conn_err)?;
+        watcher.conn.flush().map_err(conn_err)?;
+
+        let (tx, rx) = mpsc::channel();
+        thread::spawn(move || watcher.watch(tx));
+        Ok(rx)
+    }
+}
+
+/// Compares two client lists and reports which windows opened or closed.
+fn diff_clients(old: &[XWindow], new: &[XWindow]) -> Vec<WindowEvent> {
+    let opened = new
+        .iter()
+        .filter(|w| !old.contains(w))
+        .map(|&w| WindowEvent::Opened(WindowId(u64::from(w))));
+    let closed = old
+        .iter()
+        .filter(|w| !new.contains(w))
+        .map(|&w| WindowEvent::Closed(WindowId(u64::from(w))));
+    opened.chain(closed).collect()
 }
 
 /// Picks the app ID from `WM_CLASS`: the class (e.g. `"firefox"`), or the
@@ -253,5 +332,22 @@ mod tests {
         assert!(is_switchable(&[normal], &[normal], false));
         assert!(!is_switchable(&[dock], &[normal], false));
         assert!(!is_switchable(&[normal], &[normal], true));
+    }
+
+    #[test]
+    fn diff_finds_opened_and_closed_windows() {
+        let events = diff_clients(&[1, 2, 3], &[3, 1, 4]);
+        assert_eq!(
+            events,
+            vec![
+                WindowEvent::Opened(WindowId(4)),
+                WindowEvent::Closed(WindowId(2)),
+            ]
+        );
+    }
+
+    #[test]
+    fn diff_of_reordered_list_is_empty() {
+        assert!(diff_clients(&[1, 2, 3], &[3, 2, 1]).is_empty());
     }
 }

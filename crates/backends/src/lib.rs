@@ -9,6 +9,8 @@ pub mod x11;
 pub use mock::MockBackend;
 pub use x11::X11Backend;
 
+use std::sync::mpsc::Receiver;
+
 use wheelie_core::{Window, WindowId};
 
 /// Errors a window backend can return.
@@ -20,6 +22,17 @@ pub enum BackendError {
     /// Could not talk to the display server.
     #[error("display server connection failed: {0}")]
     Connection(String),
+}
+
+/// Something that happened to a window, reported live by a backend.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum WindowEvent {
+    /// A new window appeared.
+    Opened(WindowId),
+    /// A window went away.
+    Closed(WindowId),
+    /// A window received keyboard focus.
+    Focused(WindowId),
 }
 
 /// What Wheelie needs from a desktop: list, focus and close windows.
@@ -35,4 +48,8 @@ pub trait WindowBackend {
 
     /// Asks a window to close.
     fn close(&mut self, id: WindowId) -> Result<(), BackendError>;
+
+    /// Starts watching for window events. Events arrive on the returned
+    /// channel until the backend's connection ends.
+    fn subscribe(&self) -> Result<Receiver<WindowEvent>, BackendError>;
 }
