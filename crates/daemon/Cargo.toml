@@ -9,6 +9,14 @@ authors.workspace = true
 repository.workspace = true
 
 [dependencies]
+wheelie-core.workspace = true
+wheelie-backends.workspace = true
+wheelie-ui.workspace = true
+gtk.workspace = true
+gdk4-x11.workspace = true
+tokio.workspace = true
+async-channel.workspace = true
+anyhow.workspace = true
 
 
 [lints]

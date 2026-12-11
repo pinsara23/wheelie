@@ -9,7 +9,7 @@ pub mod x11;
 
 pub use icons::IconFinder;
 pub use mock::MockBackend;
-pub use x11::X11Backend;
+pub use x11::{Pointer, X11Backend};
 
 use std::sync::mpsc::Receiver;
 

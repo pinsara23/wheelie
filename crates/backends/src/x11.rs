@@ -8,8 +8,8 @@ use x11rb::connection::Connection;
 use x11rb::properties::WmClass;
 use x11rb::protocol::Event;
 use x11rb::protocol::xproto::{
-    Atom, AtomEnum, ChangeWindowAttributesAux, ClientMessageEvent, ConnectionExt as _, EventMask,
-    GetPropertyReply, Window as XWindow,
+    Atom, AtomEnum, ChangeWindowAttributesAux, ClientMessageEvent, ConfigureWindowAux,
+    ConnectionExt as _, EventMask, GetPropertyReply, KeyButMask, Window as XWindow,
 };
 use x11rb::rust_connection::RustConnection;
 
@@ -42,6 +42,17 @@ use atoms::Atoms;
 /// Turns any X11 error into a [`BackendError::Connection`].
 fn conn_err(err: impl std::fmt::Display) -> BackendError {
     BackendError::Connection(err.to_string())
+}
+
+/// The mouse pointer's position and the Alt key's state.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct Pointer {
+    /// Horizontal position in screen pixels.
+    pub x: i32,
+    /// Vertical position in screen pixels.
+    pub y: i32,
+    /// `true` while an Alt key is held down.
+    pub alt_held: bool,
 }
 
 /// Window backend for X11 sessions (e.g. "Ubuntu on Xorg").
@@ -181,6 +192,32 @@ impl X11Backend {
             )
             .map_err(conn_err)?;
         self.conn.flush().map_err(conn_err)
+    }
+
+    /// Where the mouse pointer is, and whether Alt is held down.
+    pub fn pointer(&self) -> Result<Pointer, BackendError> {
+        let reply = self
+            .conn
+            .query_pointer(self.root)
+            .map_err(conn_err)?
+            .reply()
+            .map_err(conn_err)?;
+        Ok(Pointer {
+            x: i32::from(reply.root_x),
+            y: i32::from(reply.root_y),
+            alt_held: reply.mask.contains(KeyButMask::MOD1),
+        })
+    }
+
+    /// Moves one of Wheelie's own windows to (`x`, `y`) and gives it
+    /// keyboard focus. `window` is its raw X11 ID (from GTK).
+    pub fn place_and_focus(&self, window: u32, x: i32, y: i32) -> Result<(), BackendError> {
+        let position = ConfigureWindowAux::new().x(x).y(y);
+        self.conn
+            .configure_window(window, &position)
+            .map_err(conn_err)?;
+        let data = [2, x11rb::CURRENT_TIME, 0, 0, 0];
+        self.send_request(window, self.atoms._NET_ACTIVE_WINDOW, data)
     }
 
     /// The currently focused window, or `None` if nothing is focused.
