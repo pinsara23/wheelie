@@ -13,6 +13,11 @@ name = "wheelie"
 path = "src/main.rs"
 
 [dependencies]
+wheelie-core.workspace = true
+gtk.workspace = true
+
+[dev-dependencies]
+wheelie-backends.workspace = true
 
 
 [lints]
