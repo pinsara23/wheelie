@@ -1,32 +1,41 @@
 //! `wheelie-daemon`: runs in the background, keeps the window list and
-//! MRU order up to date, and answers the `wheelie` command over a Unix
-//! socket.
+//! MRU order up to date, answers the `wheelie` command over a Unix
+//! socket, and shows the wheel.
+//!
+//! Threads: GTK runs on the main thread (it must), the socket server runs
+//! tokio on its own thread, and a third thread follows X11 window events.
 
+mod server;
 mod state;
+mod ui;
 
+use std::os::unix::net::{UnixListener, UnixStream};
 use std::sync::{Arc, Mutex};
 use std::{fs, thread};
 
-use anyhow::{Context, Result, anyhow, bail};
-use tokio::io::{AsyncBufReadExt, AsyncWriteExt, BufReader};
-use tokio::net::{UnixListener, UnixStream};
+use anyhow::{Context, Result, bail};
+use gtk::prelude::*;
+use gtk::{gio, glib};
 use wheelie_backends::{WindowBackend, X11Backend};
-use wheelie_core::ipc::{self, Request, Response};
+use wheelie_core::ipc;
 
 use crate::state::Daemon;
+use crate::ui::Ui;
 
-/// The daemon state, shared between the socket loop and the event thread.
+/// The daemon state, shared by all three threads.
 type Shared = Arc<Mutex<Daemon<X11Backend>>>;
 
-#[tokio::main(flavor = "current_thread")]
-async fn main() -> Result<()> {
+/// GTK application ID.
+const APP_ID: &str = "io.github.pinsara23.Wheelie";
+
+fn main() -> Result<()> {
     let backend = X11Backend::connect().context("could not connect to X11")?;
     let events = backend
         .subscribe()
         .context("could not watch window events")?;
     let daemon: Shared = Arc::new(Mutex::new(Daemon::new(backend)?));
 
-    // Keep the MRU order up to date from live events, on its own thread.
+    // Thread 1: keep the MRU order up to date from live events.
     let watcher = Arc::clone(&daemon);
     thread::spawn(move || {
         for event in events {
@@ -37,62 +46,40 @@ async fn main() -> Result<()> {
         }
     });
 
+    // Claim the socket now, so problems show up before GTK starts.
     let path = ipc::socket_path();
-    if UnixStream::connect(&path).await.is_ok() {
+    if UnixStream::connect(&path).is_ok() {
         bail!("wheelie-daemon is already running ({})", path.display());
     }
-    // A socket file left over from a crash would block `bind`.
-    let _ = fs::remove_file(&path);
+    let _ = fs::remove_file(&path); // left over from a crash
     let listener = UnixListener::bind(&path)
         .with_context(|| format!("could not listen on {}", path.display()))?;
     println!("wheelie-daemon: listening on {}", path.display());
 
-    loop {
-        tokio::select! {
-            accepted = listener.accept() => {
-                let stream = match accepted {
-                    Ok((stream, _)) => stream,
-                    Err(err) => {
-                        eprintln!("wheelie-daemon: accept failed: {err}");
-                        continue;
-                    }
-                };
-                match serve(stream, &daemon).await {
-                    Ok(true) => break,
-                    Ok(false) => {}
-                    Err(err) => eprintln!("wheelie-daemon: {err:#}"),
-                }
-            }
-            _ = tokio::signal::ctrl_c() => break,
-        }
-    }
+    // Thread 2: the socket server. It talks to GTK through this channel.
+    let (to_ui, from_server) = async_channel::unbounded();
+    server::spawn(listener, path, Arc::clone(&daemon), to_ui)?;
 
-    let _ = fs::remove_file(&path);
+    // Main thread: GTK.
+    let app = gtk::Application::builder()
+        .application_id(APP_ID)
+        .flags(gio::ApplicationFlags::NON_UNIQUE)
+        .build();
+    app.connect_startup(move |app| {
+        wheelie_ui::load_css();
+        let ui = Ui::new(app.clone(), Arc::clone(&daemon));
+        let commands = from_server.clone();
+        glib::spawn_future_local(async move {
+            while let Ok(command) = commands.recv().await {
+                ui.run_command(command);
+            }
+        });
+    });
+    app.connect_activate(|_| {}); // No window until someone runs `wheelie show`.
+
+    // Keep running with no windows open.
+    let _hold = app.hold();
+    app.run_with_args::<&str>(&[]);
     println!("wheelie-daemon: stopped");
     Ok(())
-}
-
-/// Reads one request, answers it, and returns `true` if the daemon
-/// should stop.
-async fn serve(stream: UnixStream, daemon: &Shared) -> Result<bool> {
-    let (reader, mut writer) = stream.into_split();
-    let mut line = String::new();
-    if BufReader::new(reader).read_line(&mut line).await? == 0 {
-        // The other side connected and left without asking anything,
-        // e.g. a second daemon checking whether we're running.
-        return Ok(false);
-    }
-
-    let (response, quit) = match ipc::decode::<Request>(&line) {
-        Ok(request) => {
-            let mut state = daemon
-                .lock()
-                .map_err(|_| anyhow!("daemon state is poisoned"))?;
-            (state.handle(&request), request == Request::Quit)
-        }
-        Err(err) => (Response::Error(format!("bad request: {err}")), false),
-    };
-
-    writer.write_all(ipc::encode(&response)?.as_bytes()).await?;
-    Ok(quit)
 }

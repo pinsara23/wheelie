@@ -1,10 +1,10 @@
 //! The daemon's state (the backend and the MRU order) and how it answers
-//! requests. Kept separate from the socket code so it can be unit-tested
-//! with the mock backend.
+//! requests. Kept separate from the socket and GTK code so it can be
+//! unit-tested with the mock backend.
 
 use wheelie_backends::{BackendError, WindowBackend, WindowEvent};
 use wheelie_core::ipc::{Request, Response};
-use wheelie_core::{MruList, Slice, Window, assign_slices, group_by_app};
+use wheelie_core::{MruList, Wheel, Window, WindowId, assign_slices, group_by_app};
 
 /// Everything the daemon keeps warm between requests.
 pub struct Daemon<B> {
@@ -20,6 +20,11 @@ impl<B: WindowBackend> Daemon<B> {
             mru.focus(window.id);
         }
         Ok(Self { backend, mru })
+    }
+
+    /// The window backend.
+    pub fn backend(&self) -> &B {
+        &self.backend
     }
 
     /// Updates the MRU order from a live window event.
@@ -38,48 +43,39 @@ impl<B: WindowBackend> Daemon<B> {
         Ok(windows)
     }
 
-    /// Answers one request from the `wheelie` command.
+    /// A fresh wheel built from the open windows.
+    pub fn wheel(&self) -> Result<Wheel, BackendError> {
+        Ok(Wheel::new(assign_slices(group_by_app(self.windows()?))))
+    }
+
+    /// Switches to a window.
+    pub fn activate(&mut self, id: WindowId) -> Result<(), BackendError> {
+        self.backend.activate(id)
+    }
+
+    /// Answers `Status` and `Quit`. (`Show` is handled by the socket
+    /// server, which hands a [`Wheel`] to the GTK side.)
     pub fn handle(&mut self, request: &Request) -> Response {
-        let windows = match self.windows() {
-            Ok(windows) => windows,
-            Err(err) => return Response::Error(err.to_string()),
-        };
         match request {
-            Request::Show => {
-                // Step 1.11 opens the GTK wheel here.
-                println!("show: {}", wheel_summary(windows));
-                Response::Ok
-            }
-            Request::Status => Response::Status {
-                backend: self.backend.name().to_string(),
-                apps: group_by_app(windows)
-                    .into_iter()
-                    .map(|group| group.app_id)
-                    .collect(),
+            Request::Status => match self.windows() {
+                Ok(windows) => Response::Status {
+                    backend: self.backend.name().to_string(),
+                    apps: group_by_app(windows)
+                        .into_iter()
+                        .map(|group| group.app_id)
+                        .collect(),
+                },
+                Err(err) => Response::Error(err.to_string()),
             },
-            Request::Quit => Response::Ok,
+            Request::Show | Request::Quit => Response::Ok,
         }
     }
-}
-
-/// One line describing the wheel, e.g. `1:code 2:firefox`.
-fn wheel_summary(windows: Vec<Window>) -> String {
-    assign_slices(group_by_app(windows))
-        .iter()
-        .enumerate()
-        .map(|(i, slice)| match slice {
-            Slice::App(group) => format!("{}:{}", i + 1, group.app_id),
-            Slice::More(groups) => format!("{}:More({})", i + 1, groups.len()),
-        })
-        .collect::<Vec<_>>()
-        .join(" ")
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
     use wheelie_backends::MockBackend;
-    use wheelie_core::WindowId;
 
     fn win(id: u64, app_id: &str) -> Window {
         Window {
@@ -142,8 +138,12 @@ mod tests {
     }
 
     #[test]
-    fn summary_numbers_the_slices() {
-        let summary = wheel_summary(vec![win(1, "code"), win(2, "firefox"), win(3, "code")]);
-        assert_eq!(summary, "1:code 2:firefox");
+    fn wheel_selects_the_previous_app() -> Result<(), BackendError> {
+        let mut d = daemon()?;
+        d.apply(WindowEvent::Focused(WindowId(2)));
+        let wheel = d.wheel()?;
+        // "code" is now the current app, so slice 2 ("firefox") is selected.
+        assert_eq!(wheel.selected_window().map(|w| w.id), Some(WindowId(1)));
+        Ok(())
     }
 }
