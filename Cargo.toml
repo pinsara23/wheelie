@@ -5,13 +5,15 @@ members = ["crates/backends","crates/core", "crates/daemon", "crates/ui"]
 [workspace.package]
 version = "0.1.0"
 edition = "2024"
-rust-version = "1.85"
+rust-version = "1.92"
 license = "MIT OR Apache-2.0"
 authors = ["Pinsara Sarathchandra"]
 repository = "https://github.com/pinsara23/wheelie"
 
 [workspace.dependencies]
 wheelie-core = { path = "crates/core" }
+wheelie-backends = { path = "crates/backends" }
+gtk = { package = "gtk4", version = "0.11" }
 thiserror = "2"
 x11rb = "0.14"
 
