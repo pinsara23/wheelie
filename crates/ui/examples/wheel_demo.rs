@@ -136,7 +136,10 @@ fn slice_views(wheel: &Wheel) -> Vec<SliceView> {
         .iter()
         .map(|slice| match slice {
             Slice::App(group) => SliceView {
-                label: group.app_id.clone(),
+                label: finder
+                    .name(&group.app_id)
+                    .map(str::to_owned)
+                    .unwrap_or_else(|| group.app_id.clone()),
                 icon: finder.find(&group.app_id),
             },
             Slice::More(groups) => SliceView {

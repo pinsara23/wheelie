@@ -1,12 +1,22 @@
 #!/usr/bin/env bash
-# Turns Wheelie on: builds it, starts the daemon, and makes Alt+Tab open
-# the wheel. Undo everything with scripts/wheelie-off.sh.
+# Turns Wheelie on: builds it, starts the daemon, binds Alt+Tab, and adds a
+# login autostart entry (pass --no-autostart to skip autostart). Undo
+# everything with scripts/wheelie-off.sh.
 set -euo pipefail
+
+ENABLE_AUTOSTART=1
+if [ "${1:-}" = "--no-autostart" ]; then
+  ENABLE_AUTOSTART=0
+elif [ "$#" -gt 0 ]; then
+  echo "Usage: $0 [--no-autostart]" >&2
+  exit 2
+fi
 
 ROOT="$(cd "$(dirname "$0")/.." && pwd)"
 STATE="${XDG_STATE_HOME:-$HOME/.local/state}/wheelie"
 BACKUP="$STATE/gnome-switcher-backup.txt"
 LOG="$STATE/daemon.log"
+AUTOSTART="${XDG_CONFIG_HOME:-$HOME/.config}/autostart/wheelie-daemon.desktop"
 if [ -f "$ROOT/Cargo.toml" ]; then
   BIN="$ROOT/target/release" # running from the source code
 else
@@ -66,6 +76,20 @@ paths = ast.literal_eval(sys.argv[1].removeprefix("@as "))
 paths.append(sys.argv[2])
 print(paths)' "$list" "$SLOT")"
   gsettings set "$MEDIA" custom-keybindings "$new"
+fi
+
+# 4. Start the daemon automatically on future logins (unless skipped).
+if [ "$ENABLE_AUTOSTART" -eq 1 ]; then
+  mkdir -p "$(dirname "$AUTOSTART")"
+  cat >"$AUTOSTART" <<EOF
+[Desktop Entry]
+Type=Application
+Name=Wheelie Daemon
+Comment=Radial window switcher daemon
+Exec=env GSK_RENDERER=cairo "$DAEMON"
+X-GNOME-Autostart-enabled=true
+EOF
+  echo "Autostart enabled ($AUTOSTART)."
 fi
 
 echo "Wheelie is on: hold Alt and press Tab. Turn it off with scripts/wheelie-off.sh"

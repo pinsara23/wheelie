@@ -68,6 +68,7 @@ fn main() -> Result<()> {
     app.connect_startup(move |app| {
         wheelie_ui::load_css();
         let ui = Ui::new(app.clone(), Arc::clone(&daemon));
+        ui.prewarm();
         let commands = from_server.clone();
         glib::spawn_future_local(async move {
             while let Ok(command) = commands.recv().await {

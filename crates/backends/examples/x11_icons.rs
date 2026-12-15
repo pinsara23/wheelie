@@ -11,7 +11,10 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
     for window in backend.list_windows()? {
         println!("{}", window.app_id);
         match finder.entry_for(&window.app_id) {
-            Some(entry) => println!("  desktop: {}", entry.path.display()),
+            Some(entry) => {
+                println!("  name:    {}", entry.name.as_deref().unwrap_or("(none)"));
+                println!("  desktop: {}", entry.path.display());
+            }
             None => println!("  desktop: (not found)"),
         }
         match finder.find(&window.app_id) {

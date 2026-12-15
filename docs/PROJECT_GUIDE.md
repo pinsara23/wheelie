@@ -223,14 +223,25 @@ Begin with: *"Current step: X.Y (name). Status: … Problem/goal today: …"*
   - [x] 0.1 Rust installed (1.100.1 stable)
   - [x] 0.2 Workspace created (`530151f`)
   - [x] 0.3 CI (GitHub Actions green)
-- [ ] Phase 1: MVP (X11)
+- [x] Phase 1: MVP (X11) — **done (`v0.1.0`)**
   - [x] 1.1 `core` types
-  - [ ] 1.2 Grouping + MRU (1.2a done, 1.2b in progress)
+  - [x] 1.2 Grouping + MRU (`group_by_app`, `MruList`)
+  - [x] 1.3 Slices + navigation (`assign_slices`, `Wheel`)
+  - [x] 1.4 `WindowBackend` trait + `MockBackend`
+  - [x] 1.5 X11 backend: list + activate
+  - [x] 1.6 X11 live window events (`subscribe()`)
+  - [x] 1.7 Icon lookup from `.desktop` files
+  - [x] 1.8 GTK4 8-slice wheel
+  - [x] 1.9 Keyboard handling
+  - [x] 1.10 Daemon + Unix socket + `wheelie` CLI
+  - [x] 1.11 Wire everything: Alt+Tab → wheel → switch
+  - [x] 1.12 Release `v0.1.0` + demo GIF
+  - [x] Pre-2.1 polish: friendly app names (`Name=`), GTK pre-warming, optional login autostart
 - [ ] Phase 2: More desktops + config
 - [ ] Phase 3: GNOME + polish
 - [ ] Phase 4: Distribution
 
-**Current step:** 1.2b MRU tracker (`MruList`)
+**Current step:** 2.1 TOML config (keys, size, colours, animation speed) with `serde`
 
 ---
 
@@ -252,6 +263,10 @@ Begin with: *"Current step: X.Y (name). Status: … Problem/goal today: …"*
 | 2026-12-09 | CI on GitHub Actions with `dtolnay/rust-toolchain` + `Swatinem/rust-cache` | Same checks as local; cached builds; standard Rust setup |
 | 2026-12-10 | Claude gives complete code per step with simple explanations (was: hints first) | First Rust project; hints-only was too slow to learn from |
 | 2026-12-10 | Step 1.2 split into 1.2a `group_by_app` and 1.2b `MruList` | Smaller steps; grouping and focus tracking are separate concerns |
+| 2026-12-11 | `GSK_RENDERER=cairo` for `wheelie-daemon` via launch scripts / autostart | Keeps daemon private RSS ~24–25 MB vs ~170 MB with software GL; `env::set_var` is `unsafe` in edition 2024 |
+| 2026-12-11 | `scripts/wheelie-on.sh` and `wheelie-off.sh` manage GNOME `Alt+Tab` binding and autostart | Safe, reversible setup without permanently altering user keybindings |
+| 2026-12-12 | Tag-triggered GitHub Actions release workflow (`v*`) | Automated `.tar.gz` + `.sha256` releases starting at `v0.1.0` |
+| 2026-12-15 | Pre-warm GTK with one invisible (`opacity(0.0)`) non-focusable wheel closed on idle | `realize()` alone didn't warm fonts/renderer; invisible map cut first-open time from ~47 ms to ~7 ms |
 
 ---
 
