@@ -9,13 +9,15 @@ use gdk4_x11::X11Surface;
 use gtk::prelude::*;
 use gtk::{gdk, glib};
 use wheelie_backends::IconFinder;
-use wheelie_core::{Slice, Wheel};
-use wheelie_ui::{KeyAction, SliceView, WHEEL_SIZE, WheelWidget, on_press, on_release};
+use wheelie_core::{Config, Slice, Wheel};
+use wheelie_ui::{KeyAction, KeyMap, SliceView, WheelWidget};
 
 use crate::Shared;
 
 /// How often to check whether Alt is still held while the wheel is open.
 const ALT_POLL: Duration = Duration::from_millis(25);
+/// Frame step for the open animation (~60 fps).
+const ANIM_FRAME: Duration = Duration::from_millis(16);
 
 /// Messages from the socket server to the GTK side.
 pub enum UiCommand {
@@ -35,6 +37,8 @@ pub struct Ui {
     app: gtk::Application,
     daemon: Shared,
     icons: IconFinder,
+    config: Config,
+    keys: KeyMap,
     open: RefCell<Option<OpenWheel>>,
 }
 
@@ -48,11 +52,13 @@ struct OpenWheel {
 
 impl Ui {
     /// Creates the GTK-side state. Scans `.desktop` files once, up front.
-    pub fn new(app: gtk::Application, daemon: Shared) -> Rc<Self> {
+    pub fn new(app: gtk::Application, daemon: Shared, config: Config, keys: KeyMap) -> Rc<Self> {
         Rc::new(Self {
             app,
             daemon,
             icons: IconFinder::new(),
+            config,
+            keys,
             open: RefCell::new(None),
         })
     }
@@ -65,7 +71,8 @@ impl Ui {
             label: String::new(),
             icon: None,
         }];
-        let view = WheelWidget::new(&dummy);
+        let size = self.config.wheel.window_size();
+        let view = WheelWidget::new(&dummy, &self.config.wheel, &self.config.colors);
         view.show_selection(Some(0), " ");
         let window = gtk::ApplicationWindow::builder()
             .application(&self.app)
@@ -74,8 +81,8 @@ impl Ui {
             .focusable(false)
             .can_focus(false)
             .opacity(0.0)
-            .default_width(WHEEL_SIZE)
-            .default_height(WHEEL_SIZE)
+            .default_width(size)
+            .default_height(size)
             .child(view.widget())
             .build();
         window.connect_map(|window| {
@@ -101,20 +108,21 @@ impl Ui {
         }
 
         let views = slice_views(&self.icons, &wheel);
-        let view = WheelWidget::new(&views);
+        let size = self.config.wheel.window_size();
+        let view = WheelWidget::new(&views, &self.config.wheel, &self.config.colors);
         let window = gtk::ApplicationWindow::builder()
             .application(&self.app)
             .title("Wheelie")
             .decorated(false)
             .resizable(false)
-            .default_width(WHEEL_SIZE)
-            .default_height(WHEEL_SIZE)
+            .default_width(size)
+            .default_height(size)
             .child(view.widget())
             .build();
 
         let keys = gtk::EventControllerKey::new();
         let ui = Rc::clone(self);
-        keys.connect_key_pressed(move |_, key, _, _| match on_press(key) {
+        keys.connect_key_pressed(move |_, key, _, _| match ui.keys.on_press(key) {
             Some(action) => {
                 ui.handle(action);
                 glib::Propagation::Stop
@@ -123,7 +131,7 @@ impl Ui {
         });
         let ui = Rc::clone(self);
         keys.connect_key_released(move |_, key, _, _| {
-            if let Some(action) = on_release(key) {
+            if let Some(action) = ui.keys.on_release(key) {
                 ui.handle(action);
             }
         });
@@ -159,6 +167,27 @@ impl Ui {
                 }
                 ui.handle(KeyAction::Confirm);
                 glib::ControlFlow::Break
+            });
+        }
+
+        // Optional short open animation (`animation.speed_ms = 0` disables it).
+        if self.config.animation.speed_ms > 0 {
+            let duration = Duration::from_millis(u64::from(self.config.animation.speed_ms));
+            view.set_progress(0.0);
+            let started = Instant::now();
+            let view_for_anim = view.clone();
+            let ui_for_anim = Rc::clone(self);
+            glib::timeout_add_local(ANIM_FRAME, move || {
+                if ui_for_anim.open.borrow().is_none() {
+                    return glib::ControlFlow::Break;
+                }
+                let progress = (started.elapsed().as_secs_f64() / duration.as_secs_f64()).min(1.0);
+                view_for_anim.set_progress(progress);
+                if progress >= 1.0 {
+                    glib::ControlFlow::Break
+                } else {
+                    glib::ControlFlow::Continue
+                }
             });
         }
 
@@ -252,7 +281,7 @@ impl Ui {
         let Some(monitor) = target else {
             return;
         };
-        let (x, y) = monitor.centre_for(WHEEL_SIZE);
+        let (x, y) = monitor.centre_for(self.config.wheel.window_size());
         if let Err(err) = backend.place_and_focus(xid, x, y) {
             eprintln!("wheelie-daemon: could not place the wheel: {err}");
         }

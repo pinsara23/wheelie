@@ -10,8 +10,8 @@ use std::rc::Rc;
 
 use gtk::prelude::*;
 use wheelie_backends::{IconFinder, WindowBackend, X11Backend};
-use wheelie_core::{Slice, Wheel, assign_slices, group_by_app};
-use wheelie_ui::{KeyAction, SliceView, WHEEL_SIZE, WheelWidget, load_css, on_press, on_release};
+use wheelie_core::{Config, Slice, Wheel, assign_slices, group_by_app};
+use wheelie_ui::{KeyAction, KeyMap, SliceView, WheelWidget, load_css};
 
 /// Everything the key handlers need, shared between them.
 struct State {
@@ -31,7 +31,9 @@ fn main() -> gtk::glib::ExitCode {
 }
 
 fn build_ui(app: &gtk::Application) {
-    load_css();
+    let config = Config::load().unwrap_or_default();
+    let keys_map = KeyMap::from_config(&config.keys).unwrap_or_default();
+    load_css(&config.colors);
 
     let backend = match X11Backend::connect() {
         Ok(backend) => backend,
@@ -44,14 +46,15 @@ fn build_ui(app: &gtk::Application) {
     let wheel = Wheel::new(assign_slices(group_by_app(windows)));
     let views = slice_views(&wheel);
 
-    let view = WheelWidget::new(&views);
+    let size = config.wheel.window_size();
+    let view = WheelWidget::new(&views, &config.wheel, &config.colors);
     let window = gtk::ApplicationWindow::builder()
         .application(app)
         .title("Wheelie")
         .decorated(false)
         .resizable(false)
-        .default_width(WHEEL_SIZE)
-        .default_height(WHEEL_SIZE)
+        .default_width(size)
+        .default_height(size)
         .child(view.widget())
         .build();
 
@@ -67,7 +70,8 @@ fn build_ui(app: &gtk::Application) {
     let keys = gtk::EventControllerKey::new();
 
     let on_key_down = Rc::clone(&state);
-    keys.connect_key_pressed(move |_, key, _, _| match on_press(key) {
+    let press_map = keys_map.clone();
+    keys.connect_key_pressed(move |_, key, _, _| match press_map.on_press(key) {
         Some(action) => {
             handle(&on_key_down, action);
             gtk::glib::Propagation::Stop
@@ -77,7 +81,7 @@ fn build_ui(app: &gtk::Application) {
 
     let on_key_up = Rc::clone(&state);
     keys.connect_key_released(move |_, key, _, _| {
-        if let Some(action) = on_release(key) {
+        if let Some(action) = keys_map.on_release(key) {
             handle(&on_key_up, action);
         }
     });

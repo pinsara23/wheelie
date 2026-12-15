@@ -6,5 +6,5 @@ pub mod geometry;
 pub mod keys;
 pub mod wheel;
 
-pub use keys::{KeyAction, on_press, on_release};
-pub use wheel::{SliceView, WHEEL_SIZE, WheelWidget, load_css};
+pub use keys::{KeyAction, KeyError, KeyMap, on_press, on_release};
+pub use wheel::{SliceView, WheelWidget, ease_out_cubic, load_css};
