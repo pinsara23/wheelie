@@ -137,6 +137,21 @@ Run the tests with `cargo test --workspace`.
 | `wheelie show` | Open the wheel (what `Alt+Tab` runs) |
 | `wheelie status` | Show the daemon's backend and apps in MRU order |
 | `wheelie quit` | Stop the daemon |
+| `wheelie config check [path]` | Validate `config.toml` (syntax, colours, sizes, and key names) |
+
+### Configuration
+
+Wheelie reads optional settings from `~/.config/wheelie/config.toml` (or `$XDG_CONFIG_HOME/wheelie/config.toml`). Every section and field is optional — an empty or partial file uses defaults for anything you omit, and a broken file logs an error and falls back to defaults.
+
+Copy [docs/config.example.toml](docs/config.example.toml) to get started:
+
+```bash
+mkdir -p ~/.config/wheelie
+cp docs/config.example.toml ~/.config/wheelie/config.toml
+wheelie config check
+```
+
+Available sections: `[keys]` (GDK keysym names like `Tab`, `Escape`, `grave`), `[wheel]` (`outer_radius`, `inner_radius`, `icon_size`), `[colors]` (`#rrggbb` or `#rrggbbaa`), and `[animation]` (`speed_ms`, set `0` to disable). Restart `wheelie-daemon` after editing.
 
 ### Known limitations (v0.1.0)
 

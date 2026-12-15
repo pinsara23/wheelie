@@ -2,12 +2,14 @@
 //! wheel navigation. Contains no desktop or GUI code.
 
 #![warn(missing_docs)]
+pub mod config;
 pub mod group;
 pub mod ipc;
 pub mod mru;
 pub mod slices;
 pub mod wheel;
 
+pub use config::Config;
 pub use group::group_by_app;
 pub use mru::MruList;
 pub use slices::assign_slices;

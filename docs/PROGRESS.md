@@ -4,11 +4,11 @@ Updated at the end of every work session. The newest session goes at the top of 
 
 📍 Current position
 	
-Phase	Phase 1 (MVP) complete (v0.1.0) + pre-2.1 polish done. Next: Phase 2 (more desktops + config)
-Current step	2.1 TOML config (keys, size, colours, animation speed) with serde
-Status	Pre-2.1 polish complete on branch chore/polish-before-2.1 (friendly app names from .desktop Name=, GTK startup pre-warming cutting first open from ~47 ms to ~7 ms, optional autostart in wheelie-on/off.sh, PROJECT_GUIDE tracker updated). 66 tests passing. Ready to review/merge into main before starting 2.1.
-Branch	chore/polish-before-2.1 (next: merge to main, then feat/2.1-config)
-Last updated	2026-12-15
+Phase	Phase 2: More desktops + config
+Current step	2.2 Themes (light, dark, GTA)
+Status	Step 2.1 complete on branch feat/2.1-config: TOML config (keys, wheel, colors, animation), #rrggbb/#rrggbbaa parsing, KeyMap validation, open animation, wheelie config check, docs/config.example.toml, and README section. 77 tests passing.
+Branch	feat/2.1-config (next: merge to main, then feat/2.2-themes)
+Last updated	2026-12-16
 Next actions
 (Optional) Test the release download as a new user: unpack the tarball, ./scripts/wheelie-on.sh, Alt+Tab, ./scripts/wheelie-off.sh
 Update docs/PROJECT_GUIDE.md tracker: Phase 1 ✅ (v0.1.0); decision log entries for the on/off scripts, GSK_RENDERER=cairo, release workflow
@@ -44,6 +44,7 @@ Repo + README	2026-12-09	Initial commit	Repo pinsara23/wheelie created
 1.12a Release prep	2026-12-11	build: optimise the release profile (lto, strip) + chore(scripts): find binaries in release downloads + docs: update README and add CHANGELOG for v0.1.0	[profile.release] lto = true, codegen-units = 1, strip = true → wheelie 370K, wheelie-daemon 866K on the laptop; scripts use target/release/ when Cargo.toml is present, else bin/; README (status, features, install from release/source, commands, known limitations), CHANGELOG.md (Keep a Changelog, 0.1.0)
 1.12b Release v0.1.0	2026-12-12	docs: add demo GIF + ci: build and publish releases from version tags, PR #12 from release/0.1.0 merged as f1e0214; annotated tag v0.1.0 on f1e0214	docs/demo.gif (GNOME screen recorder → ffmpeg palettegen); .github/workflows/release.yml (on v* tags: GTK install, test, release build, package wheelie-v0.1.0/{bin,scripts,README,CHANGELOG,licences} → wheelie-v0.1.0-x86_64-linux.tar.gz + .sha256, softprops/action-gh-release@v2 with generated notes). Release workflow green; GitHub release v0.1.0 published. Phase 1 complete.
 Polish before 2.1	2026-12-15	ef6b8fe feat(icons): show friendly app names from .desktop Name= in hub + ac7dd79 perf(daemon): pre-warm GTK at startup so the first open is fast + 257e700 chore(scripts): add optional daemon autostart in wheelie-on/off (branch chore/polish-before-2.1)	DesktopEntry.name + IconFinder::name() with fallback to app_id (+2 unit tests, 66 total); Ui::prewarm() builds, invisibly maps, and closes a hidden wheel on startup (release first-open 39–57 ms → 5–8 ms); wheelie-on.sh writes ~/.config/autostart/wheelie-daemon.desktop (optional --no-autostart) with env GSK_RENDERER=cairo, wheelie-off.sh removes it; PROJECT_GUIDE.md tracker updated to Phase 1 done (v0.1.0).
+2.1 TOML config	2026-12-16	feat(config): add TOML config, open animation, and config check (branch feat/2.1-config)	crates/core/src/config.rs (Config, KeysConfig, WheelConfig, ColorsConfig, AnimationConfig, Color #rrggbb/#rrggbbaa, config_path, ConfigError); ui KeyMap (gdk::Key::from_name + KeyError), config-driven WheelWidget + ease_out_cubic open animation, wheelie config check; daemon startup load with fallback to defaults; docs/config.example.toml + README section. Dep: toml = "0.8" (0.8.23). 77 tests total.
 🔍 Findings
 
 Technical discoveries, gotchas and things that worked or didn't. Add to this, don't delete.
@@ -126,6 +127,9 @@ Date	Area	Finding
 2026-12-15	Icons	Reading Name= from [Desktop Entry] (ignoring empty values, Name[lang]=, and [Desktop Action] sections) lets the wheel hub show friendly names (e.g. "Firefox Web Browser", "Terminal") while falling back cleanly to app_id.
 2026-12-15	Perf	GTK pre-warming: WidgetExt::realize() alone only shaved ~9 ms off debug first-open (66 → 58 ms) because layout, font loading, and GSK/Cairo renderer init happen on map/paint. Building one non-focusable, opacity(0.0) wheel window at startup, presenting it, and closing it in connect_map via glib::idle_add_local_once cut first-open time from 60–72 ms → 8–9 ms (debug) and 39–57 ms → 5–8 ms (release).
 2026-12-15	Scripts	Autostart uses ${XDG_CONFIG_HOME:-$HOME/.config}/autostart/wheelie-daemon.desktop with Exec=env GSK_RENDERER=cairo "$DAEMON" so login startup inherits the Cairo renderer; wheelie-on.sh supports --no-autostart and wheelie-off.sh removes the file. Tested safely with isolated XDG_* and GSETTINGS_BACKEND=keyfile.
+2026-12-16	Config	#[serde(default)] on Config and every section struct means empty or partial TOML files fill in missing fields from Default::default(). Custom Deserialize for Color validates #rrggbb / #rrggbbaa during TOML parsing.
+2026-12-16	GTK	gdk::Key::from_name() wraps gdk_keyval_from_name and works without initializing GTK or a display, so KeyMap::from_config() is unit-testable in cargo test and usable directly in `wheelie config check`.
+2026-12-16	UX	Open animation scales slices from 85%→100% and fades the overlay opacity with cubic ease-out over animation.speed_ms using a 16 ms glib::timeout_add_local timer (ControlFlow::Break when done or closed; no timer at all when speed_ms == 0). Keeps < 50 ms open time and 0% idle CPU.
 🦀 Rust concepts learned
 Concept	Learned in step	My notes / where to read more
 rustup, toolchains, components	0.1	rustup manages toolchains (stable); rustfmt, clippy, rust-analyzer are components. https://rust-lang.github.io/rustup/
@@ -247,6 +251,10 @@ bool::then	Polish	(!value.is_empty()).then(|| value.to_string()) turns a bool in
 Function pointers as map callbacks (str::to_owned)	Polish	.map(str::to_owned) converts Option<&str> to Option<String> without writing a closure |s| s.to_owned().
 Trait method disambiguation (Trait::method(&x))	Polish	When two traits in scope define the same method name (e.g. NativeExt::realize and WidgetExt::realize), call Trait::method(&value) to pick one explicitly.
 glib::idle_add_local_once	Polish	Schedules a one-shot FnOnce closure to run on the GTK main loop once current events/layout finish (used to close the invisible pre-warm window after it maps).
+#[serde(default)]	2.1	Tells serde to fill missing fields from Default::default() when deserializing partial or empty config files.
+Custom Deserialize + serde::de::Error::custom	2.1	Implement Deserialize for a type (Color) to parse a string ("#rrggbb") into a typed struct and turn parse failures into serde errors.
+FromStr trait & u8::from_str_radix	2.1	Standard trait for parsing strings (s.parse::<Color>()); from_str_radix(..., 16) parses hexadecimal digits into a u8.
+#[source] in thiserror	2.1	Marks a field in an error variant as the underlying cause for Error::source().
 🐛 Problems & fixes
 Date	Problem	Cause	Fix
 2026-12-09	VS Code settings.json invalid after adding [rust] block	Missing comma after the github.copilot.enable object	Added , between the two entries
@@ -268,6 +276,8 @@ Date	Problem	Cause	Fix
 2026-12-15	error[E0034]: multiple applicable items in scope for window.realize()	Both gtk::prelude::NativeExt and WidgetExt define realize()	Disambiguated with WidgetExt::realize(&window)
 2026-12-15	Pre-warming with realize() only reduced debug first-open from ~66 ms to ~58 ms	realize() creates the X11 surface but skips first layout, Pango font loading, and GSK/Cairo renderer init	Changed prewarm() to present() an opacity(0.0), non-focusable wheel and close it in connect_map via glib::idle_add_local_once; release first-open dropped from 39–57 ms to 5–8 ms
 📓 Session log
+2026-12-16: Step 2.1 TOML config
+Branch feat/2.1-config: added toml = "0.8" (0.8.23) to workspace + core and thiserror to core + ui. Built crates/core/src/config.rs (Config with keys/wheel/colors/animation sections, #[serde(default)], Color #rrggbb/#rrggbbaa parsing, config_path(), validation, 7 unit tests). Added KeyMap + KeyError in crates/ui/src/keys.rs (gdk::Key::from_name, 3 new tests), config-driven radius/colours + cubic ease-out open animation in crates/ui/src/wheel.rs (1 new test), and `wheelie config check [path]` in crates/ui/src/main.rs. Wired daemon startup config loading with clear stderr fallback to defaults and animation timer (0 = disabled). Added docs/config.example.toml, README Configuration section, and updated PROJECT_GUIDE.md + PROGRESS.md.
 2026-12-15: Pre-2.1 polish (friendly names, GTK pre-warm, optional autostart)
 Branch chore/polish-before-2.1: (1) Added DesktopEntry.name + IconFinder::name() to read Name= from .desktop files and show friendly names in the hub (with fallback to app_id) plus unit tests in icons.rs and daemon/src/ui.rs (66 tests). (2) Added Ui::prewarm() on daemon startup (invisible non-focusable wheel closed via idle_add_local_once on map); measured release first-open dropping from 39–57 ms (avg 47 ms) to 5–8 ms (avg 6.7 ms), and debug from 60–72 ms to 8–9 ms. (3) Added autostart .desktop creation (with env GSK_RENDERER=cairo and optional --no-autostart) to scripts/wheelie-on.sh and removal to wheelie-off.sh, verified in an isolated XDG/keyfile sandbox. (4) Updated docs/PROJECT_GUIDE.md (Phase 1 done, v0.1.0) and docs/PROGRESS.md.
 2026-12-11 → 12-12: Step 1.12 release v0.1.0 (Phase 1 complete)

@@ -238,10 +238,11 @@ Begin with: *"Current step: X.Y (name). Status: … Problem/goal today: …"*
   - [x] 1.12 Release `v0.1.0` + demo GIF
   - [x] Pre-2.1 polish: friendly app names (`Name=`), GTK pre-warming, optional login autostart
 - [ ] Phase 2: More desktops + config
+  - [x] 2.1 TOML config (`keys`, `wheel`, `colors`, `animation`) + `wheelie config check`
 - [ ] Phase 3: GNOME + polish
 - [ ] Phase 4: Distribution
 
-**Current step:** 2.1 TOML config (keys, size, colours, animation speed) with `serde`
+**Current step:** 2.2 Themes (light, dark, GTA)
 
 ---
 
@@ -267,6 +268,7 @@ Begin with: *"Current step: X.Y (name). Status: … Problem/goal today: …"*
 | 2026-12-11 | `scripts/wheelie-on.sh` and `wheelie-off.sh` manage GNOME `Alt+Tab` binding and autostart | Safe, reversible setup without permanently altering user keybindings |
 | 2026-12-12 | Tag-triggered GitHub Actions release workflow (`v*`) | Automated `.tar.gz` + `.sha256` releases starting at `v0.1.0` |
 | 2026-12-15 | Pre-warm GTK with one invisible (`opacity(0.0)`) non-focusable wheel closed on idle | `realize()` alone didn't warm fonts/renderer; invisible map cut first-open time from ~47 ms to ~7 ms |
+| 2026-12-16 | Keys stored as strings in `core::config`; converted to `gdk::Key` in `ui::KeyMap` | Keeps `wheelie-core` free of GTK while still validating keysym names in `wheelie config check` and daemon startup |
 
 ---
 

@@ -17,7 +17,8 @@ use anyhow::{Context, Result, bail};
 use gtk::prelude::*;
 use gtk::{gio, glib};
 use wheelie_backends::{WindowBackend, X11Backend};
-use wheelie_core::ipc;
+use wheelie_core::{Config, config, ipc};
+use wheelie_ui::KeyMap;
 
 use crate::state::Daemon;
 use crate::ui::Ui;
@@ -61,13 +62,19 @@ fn main() -> Result<()> {
     server::spawn(listener, path, Arc::clone(&daemon), to_ui)?;
 
     // Main thread: GTK.
+    let (config, keys) = load_config();
     let app = gtk::Application::builder()
         .application_id(APP_ID)
         .flags(gio::ApplicationFlags::NON_UNIQUE)
         .build();
     app.connect_startup(move |app| {
-        wheelie_ui::load_css();
-        let ui = Ui::new(app.clone(), Arc::clone(&daemon));
+        wheelie_ui::load_css(&config.colors);
+        let ui = Ui::new(
+            app.clone(),
+            Arc::clone(&daemon),
+            config.clone(),
+            keys.clone(),
+        );
         ui.prewarm();
         let commands = from_server.clone();
         glib::spawn_future_local(async move {
@@ -83,4 +90,31 @@ fn main() -> Result<()> {
     app.run_with_args::<&str>(&[]);
     println!("wheelie-daemon: stopped");
     Ok(())
+}
+
+/// Loads `config.toml` and validates key names, falling back to defaults on
+/// any error.
+fn load_config() -> (Config, KeyMap) {
+    let path = config::config_path();
+    let cfg = match Config::load_from(&path) {
+        Ok(cfg) => cfg,
+        Err(err) => {
+            eprintln!(
+                "wheelie-daemon: config error in {}: {err}; using defaults",
+                path.display()
+            );
+            Config::default()
+        }
+    };
+    let keys = match KeyMap::from_config(&cfg.keys) {
+        Ok(keys) => keys,
+        Err(err) => {
+            eprintln!(
+                "wheelie-daemon: config error in {}: {err}; using default keys",
+                path.display()
+            );
+            KeyMap::default()
+        }
+    };
+    (cfg, keys)
 }

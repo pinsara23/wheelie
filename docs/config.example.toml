@@ -1,0 +1,36 @@
+# Wheelie configuration example
+#
+# Copy this file to:
+#   ~/.config/wheelie/config.toml
+# (or $XDG_CONFIG_HOME/wheelie/config.toml)
+#
+# Every section and field is optional: omit anything you want to leave at its
+# default. After editing, check your config with:
+#   wheelie config check
+# and restart wheelie-daemon for changes to take effect.
+
+[keys]
+# GDK keysym names (e.g. "Tab", "ISO_Left_Tab", "grave", "Escape", "Return", "j", "k").
+next = "Tab"
+prev = "ISO_Left_Tab"
+cycle_window = "grave"
+confirm = "Return"
+cancel = "Escape"
+
+[wheel]
+# Wheel radii and icon size in pixels.
+outer_radius = 210.0
+inner_radius = 80.0
+icon_size = 64
+
+[colors]
+# Hex colours in #rrggbb (opaque) or #rrggbbaa (with alpha).
+slice = "#1a1a1fd9"
+slice_empty = "#1a1a1f73"
+slice_selected = "#d9d9d9eb"
+hub = "#0d0d0fe6"
+text = "#ffffff"
+
+[animation]
+# Open animation duration in milliseconds. Set to 0 to disable animation.
+speed_ms = 100
