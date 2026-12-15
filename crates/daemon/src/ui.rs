@@ -57,6 +57,34 @@ impl Ui {
         })
     }
 
+    /// Builds, maps invisibly, and discards one hidden wheel so GTK, CSS,
+    /// fonts, the renderer, and the icon theme are warm before the first
+    /// `Alt+Tab`.
+    pub fn prewarm(&self) {
+        let dummy = [SliceView {
+            label: String::new(),
+            icon: None,
+        }];
+        let view = WheelWidget::new(&dummy);
+        view.show_selection(Some(0), " ");
+        let window = gtk::ApplicationWindow::builder()
+            .application(&self.app)
+            .decorated(false)
+            .resizable(false)
+            .focusable(false)
+            .can_focus(false)
+            .opacity(0.0)
+            .default_width(WHEEL_SIZE)
+            .default_height(WHEEL_SIZE)
+            .child(view.widget())
+            .build();
+        window.connect_map(|window| {
+            let window = window.clone();
+            glib::idle_add_local_once(move || window.close());
+        });
+        window.present();
+    }
+
     /// Handles one message from the socket server.
     pub fn run_command(self: &Rc<Self>, command: UiCommand) {
         match command {
