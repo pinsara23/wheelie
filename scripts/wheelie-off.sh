@@ -1,11 +1,12 @@
 #!/usr/bin/env bash
-# Turns Wheelie off: stops the daemon, removes the Alt+Tab shortcut, and
-# gives Alt+Tab back to GNOME's own switcher.
+# Turns Wheelie off: stops the daemon, removes the Alt+Tab shortcut and
+# autostart entry, and gives Alt+Tab back to GNOME's own switcher.
 set -euo pipefail
 
 ROOT="$(cd "$(dirname "$0")/.." && pwd)"
 STATE="${XDG_STATE_HOME:-$HOME/.local/state}/wheelie"
 BACKUP="$STATE/gnome-switcher-backup.txt"
+AUTOSTART="${XDG_CONFIG_HOME:-$HOME/.config}/autostart/wheelie-daemon.desktop"
 if [ -f "$ROOT/Cargo.toml" ]; then
   WHEELIE="$ROOT/target/release/wheelie" # running from the source code
 else
@@ -46,6 +47,12 @@ else
   for key in "${KEYS[@]}"; do
     gsettings reset "$WM" "$key"
   done
+fi
+
+# 4. Remove the autostart entry, if present.
+if [ -f "$AUTOSTART" ]; then
+  rm "$AUTOSTART"
+  echo "Autostart removed."
 fi
 
 echo "Wheelie is off: Alt+Tab is GNOME's switcher again."
