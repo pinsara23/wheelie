@@ -252,7 +252,10 @@ fn slice_views(icons: &IconFinder, wheel: &Wheel) -> Vec<SliceView> {
         .iter()
         .map(|slice| match slice {
             Slice::App(group) => SliceView {
-                label: group.app_id.clone(),
+                label: icons
+                    .name(&group.app_id)
+                    .map(str::to_owned)
+                    .unwrap_or_else(|| group.app_id.clone()),
                 icon: icons.find(&group.app_id),
             },
             Slice::More(groups) => SliceView {
@@ -341,5 +344,54 @@ mod tests {
         assert!(LAPTOP.contains(100, 100));
         assert!(!LAPTOP.contains(1920, 100));
         assert!(EXTERNAL.contains(1920, 100));
+    }
+
+    #[test]
+    fn slice_views_use_friendly_name_with_app_id_fallback() -> std::io::Result<()> {
+        use wheelie_core::{Window, WindowId, assign_slices, group_by_app};
+
+        let root = std::env::temp_dir().join(format!("wheelie-ui-names-{}", std::process::id()));
+        let apps = root.join("applications");
+        std::fs::create_dir_all(&apps)?;
+        std::fs::write(
+            apps.join("firefox_firefox.desktop"),
+            "[Desktop Entry]\nName=Firefox Web Browser\nIcon=firefox\n",
+        )?;
+        std::fs::write(
+            apps.join("nameless.desktop"),
+            "[Desktop Entry]\nIcon=nameless\n",
+        )?;
+
+        let finder = IconFinder::with_dirs(vec![root.clone()]);
+        let windows = vec![
+            Window {
+                id: WindowId(1),
+                app_id: "firefox_firefox".into(),
+                title: "Home".into(),
+                workspace: Some(0),
+            },
+            Window {
+                id: WindowId(2),
+                app_id: "nameless".into(),
+                title: "Tool".into(),
+                workspace: Some(0),
+            },
+            Window {
+                id: WindowId(3),
+                app_id: "unknown_app".into(),
+                title: "Other".into(),
+                workspace: Some(0),
+            },
+        ];
+        let wheel = Wheel::new(assign_slices(group_by_app(windows)));
+        let views = slice_views(&finder, &wheel);
+        std::fs::remove_dir_all(&root)?;
+
+        let labels: Vec<&str> = views.iter().map(|v| v.label.as_str()).collect();
+        assert_eq!(
+            labels,
+            vec!["Firefox Web Browser", "nameless", "unknown_app"]
+        );
+        Ok(())
     }
 }

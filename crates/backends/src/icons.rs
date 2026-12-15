@@ -25,6 +25,8 @@ pub struct DesktopEntry {
     pub path: PathBuf,
     /// File name without `.desktop`, e.g. `org.gnome.Terminal`.
     pub id: String,
+    /// The `Name=` value: the friendly app name, e.g. `Firefox` or `Terminal`.
+    pub name: Option<String>,
     /// The `Icon=` value: an icon name or an absolute path.
     pub icon: Option<String>,
     /// The `StartupWMClass=` value, if any.
@@ -66,6 +68,12 @@ impl IconFinder {
             // Best score wins; on a tie, prefer entries shown in menus.
             .max_by_key(|(score, entry)| (*score, !entry.no_display))
             .map(|(_, entry)| entry)
+    }
+
+    /// Friendly display name for `app_id` from its `.desktop` file's `Name=`
+    /// field, if one can be found.
+    pub fn name(&self, app_id: &str) -> Option<&str> {
+        self.entry_for(app_id)?.name.as_deref()
     }
 
     /// Path to the icon file for `app_id`, if one can be found.
@@ -158,6 +166,7 @@ fn parse_desktop_entry(path: &Path, contents: &str) -> Option<DesktopEntry> {
     let mut entry = DesktopEntry {
         path: path.to_path_buf(),
         id,
+        name: None,
         icon: None,
         wm_class: None,
         exec: None,
@@ -179,6 +188,7 @@ fn parse_desktop_entry(path: &Path, contents: &str) -> Option<DesktopEntry> {
         };
         let value = value.trim();
         match key.trim() {
+            "Name" => entry.name = (!value.is_empty()).then(|| value.to_string()),
             "Icon" => entry.icon = Some(value.to_string()),
             "StartupWMClass" => entry.wm_class = Some(value.to_string()),
             "Exec" => entry.exec = program_name(value),
@@ -255,6 +265,7 @@ Exec=gnome-terminal --window
 Icon=org.gnome.Terminal
 
 [Desktop Action new-window]
+Name=New Window
 Icon=ignored-icon
 ";
 
@@ -262,9 +273,26 @@ Icon=ignored-icon
     fn parses_main_section_only() {
         let e = entry("org.gnome.Terminal", TERMINAL);
         assert_eq!(e.id, "org.gnome.Terminal");
+        assert_eq!(e.name.as_deref(), Some("Terminal"));
         assert_eq!(e.icon.as_deref(), Some("org.gnome.Terminal"));
         assert_eq!(e.exec.as_deref(), Some("gnome-terminal"));
         assert_eq!(e.wm_class, None);
+    }
+
+    #[test]
+    fn finds_friendly_name() {
+        let finder = IconFinder {
+            entries: vec![
+                entry("org.gnome.Terminal", TERMINAL),
+                entry("nameless", "[Desktop Entry]\nIcon=nameless\n"),
+                entry("blank", "[Desktop Entry]\nName=\nIcon=blank\n"),
+            ],
+            data_dirs: Vec::new(),
+        };
+        assert_eq!(finder.name("Gnome-terminal"), Some("Terminal"));
+        assert_eq!(finder.name("nameless"), None);
+        assert_eq!(finder.name("blank"), None);
+        assert_eq!(finder.name("unknown-app"), None);
     }
 
     #[test]
