@@ -69,9 +69,13 @@ fn check_config(path: &std::path::Path) -> ExitCode {
     }
 
     if exists {
-        println!("config OK: {}", path.display());
+        println!("config OK: {} (theme: {})", path.display(), config.theme);
     } else {
-        println!("config OK: {} (not found, using defaults)", path.display());
+        println!(
+            "config OK: {} (not found, using defaults; theme: {})",
+            path.display(),
+            config.theme
+        );
     }
     ExitCode::SUCCESS
 }

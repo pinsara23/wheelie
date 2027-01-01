@@ -13,6 +13,8 @@ use std::str::FromStr;
 use serde::{Deserialize, Deserializer};
 use thiserror::Error;
 
+use crate::theme::{Theme, ThemeError};
+
 /// Everything that can go wrong when reading or validating a config file.
 #[derive(Debug, Error)]
 pub enum ConfigError {
@@ -28,6 +30,9 @@ pub enum ConfigError {
     /// The file wasn't valid TOML or had a field with the wrong type/value.
     #[error("invalid TOML: {0}")]
     Parse(#[from] toml::de::Error),
+    /// The requested theme name isn't a built-in theme.
+    #[error(transparent)]
+    Theme(#[from] ThemeError),
     /// The TOML parsed, but the values don't make sense together.
     #[error("invalid config value: {0}")]
     Invalid(String),
@@ -108,17 +113,31 @@ impl<'de> Deserialize<'de> for Color {
 }
 
 /// Top-level Wheelie configuration (`config.toml`).
-#[derive(Debug, Clone, Default, PartialEq, Deserialize)]
+#[derive(Debug, Clone, PartialEq, Deserialize)]
 #[serde(default)]
 pub struct Config {
+    /// Built-in theme name: `"dark"`, `"light"`, or `"gta"` (default: `"dark"`).
+    pub theme: String,
     /// Key bindings for navigating the wheel.
     pub keys: KeysConfig,
     /// Wheel size and geometry.
     pub wheel: WheelConfig,
-    /// Colours for slices, hub, and text.
+    /// Optional colour overrides applied on top of the chosen theme.
     pub colors: ColorsConfig,
     /// Open animation settings.
     pub animation: AnimationConfig,
+}
+
+impl Default for Config {
+    fn default() -> Self {
+        Self {
+            theme: "dark".into(),
+            keys: KeysConfig::default(),
+            wheel: WheelConfig::default(),
+            colors: ColorsConfig::default(),
+            animation: AnimationConfig::default(),
+        }
+    }
 }
 
 /// Key names for wheel actions (GDK keysym names, e.g. `"Tab"`, `"Escape"`).
@@ -179,32 +198,24 @@ impl WheelConfig {
     }
 }
 
-/// Colours for the wheel, written as `#rrggbb` or `#rrggbbaa` in TOML.
-#[derive(Debug, Clone, PartialEq, Deserialize)]
+/// Optional colour overrides applied on top of the selected [`Theme`],
+/// written as `#rrggbb` or `#rrggbbaa` in TOML.
+#[derive(Debug, Clone, Default, PartialEq, Deserialize)]
 #[serde(default)]
 pub struct ColorsConfig {
-    /// Fill colour of a slice holding an app (default: `#1a1a1fd9`).
-    pub slice: Color,
-    /// Fill colour of an empty slice (default: `#1a1a1f73`).
-    pub slice_empty: Color,
-    /// Fill colour of the highlighted slice (default: `#d9d9d9eb`).
-    pub slice_selected: Color,
-    /// Fill colour of the centre hub (default: `#0d0d0fe6`).
-    pub hub: Color,
-    /// Text colour for the hub label and slice numbers (default: `#ffffff`).
-    pub text: Color,
-}
-
-impl Default for ColorsConfig {
-    fn default() -> Self {
-        Self {
-            slice: Color::from_rgba8(0x1a, 0x1a, 0x1f, 0xd9),
-            slice_empty: Color::from_rgba8(0x1a, 0x1a, 0x1f, 0x73),
-            slice_selected: Color::from_rgba8(0xd9, 0xd9, 0xd9, 0xeb),
-            hub: Color::from_rgba8(0x0d, 0x0d, 0x0f, 0xe6),
-            text: Color::from_rgba8(0xff, 0xff, 0xff, 0xff),
-        }
-    }
+    /// Fill colour of a slice holding an app.
+    pub slice: Option<Color>,
+    /// Fill colour of an empty slice.
+    pub slice_empty: Option<Color>,
+    /// Fill colour of the highlighted slice (also accepted as `selected`).
+    #[serde(alias = "selected")]
+    pub slice_selected: Option<Color>,
+    /// Thin outline colour around slices and the hub.
+    pub outline: Option<Color>,
+    /// Fill colour of the centre hub.
+    pub hub: Option<Color>,
+    /// Text colour for the hub label and slice numbers.
+    pub text: Option<Color>,
 }
 
 /// Open animation settings.
@@ -249,7 +260,15 @@ impl Config {
         Self::load_from(&config_path())
     }
 
+    /// Resolves the chosen built-in theme and applies any `[colors]`
+    /// overrides on top of it.
+    pub fn resolved_theme(&self) -> Result<Theme, ThemeError> {
+        let base = Theme::from_name(&self.theme)?;
+        Ok(base.with_overrides(&self.colors))
+    }
+
     fn validate(&self) -> Result<(), ConfigError> {
+        Theme::from_name(&self.theme)?;
         if !self.wheel.inner_radius.is_finite() || self.wheel.inner_radius <= 0.0 {
             return Err(ConfigError::Invalid(
                 "wheel.inner_radius must be greater than 0".into(),
@@ -324,10 +343,59 @@ mod tests {
         assert_eq!(cfg.wheel.inner_radius, defaults.wheel.inner_radius);
         assert_eq!(cfg.wheel.window_size(), 500);
 
-        assert_eq!(cfg.colors.hub, Color::from_rgba8(0x11, 0x22, 0x33, 0xff));
-        assert_eq!(cfg.colors.slice, defaults.colors.slice);
+        assert_eq!(
+            cfg.colors.hub,
+            Some(Color::from_rgba8(0x11, 0x22, 0x33, 0xff))
+        );
+        assert_eq!(cfg.colors.slice, None);
+
+        let theme = cfg.resolved_theme().expect("default theme should resolve");
+        assert_eq!(theme.hub, Color::from_rgba8(0x11, 0x22, 0x33, 0xff));
+        assert_eq!(theme.slice, Theme::dark().slice);
 
         assert_eq!(cfg.animation.speed_ms, 0);
+    }
+
+    #[test]
+    fn theme_setting_selects_builtin_theme() {
+        for (name, expected) in [
+            ("dark", Theme::dark()),
+            ("light", Theme::light()),
+            ("gta", Theme::gta()),
+        ] {
+            let cfg = Config::parse(&format!("theme = \"{name}\"\n"))
+                .expect("built-in theme should parse");
+            assert_eq!(cfg.resolved_theme(), Ok(expected));
+        }
+    }
+
+    #[test]
+    fn unknown_theme_in_toml_returns_error() {
+        let err = Config::parse("theme = \"neon\"\n").unwrap_err();
+        assert!(matches!(err, ConfigError::Theme(ThemeError(ref name)) if name == "neon"));
+    }
+
+    #[test]
+    fn colors_override_chosen_theme() {
+        let toml = r##"
+            theme = "gta"
+
+            [colors]
+            selected = "#ff9900ee"
+            outline = "#ffffffaa"
+        "##;
+        let cfg = Config::parse(toml).expect("config with theme and overrides should parse");
+        let theme = cfg.resolved_theme().expect("gta theme should resolve");
+        let gta = Theme::gta();
+
+        assert_eq!(theme.selected, Color::from_rgba8(0xff, 0x99, 0x00, 0xee));
+        assert_eq!(theme.outline, Color::from_rgba8(0xff, 0xff, 0xff, 0xaa));
+        assert_eq!(theme.slice, gta.slice);
+        assert_eq!(theme.slice_empty, gta.slice_empty);
+        assert_eq!(theme.hub, gta.hub);
+        assert_eq!(theme.text, gta.text);
+        assert_eq!(theme.opacity, gta.opacity);
+        assert_eq!(theme.font_size, gta.font_size);
     }
 
     #[test]

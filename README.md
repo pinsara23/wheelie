@@ -151,7 +151,36 @@ cp docs/config.example.toml ~/.config/wheelie/config.toml
 wheelie config check
 ```
 
-Available sections: `[keys]` (GDK keysym names like `Tab`, `Escape`, `grave`), `[wheel]` (`outer_radius`, `inner_radius`, `icon_size`), `[colors]` (`#rrggbb` or `#rrggbbaa`), and `[animation]` (`speed_ms`, set `0` to disable). Restart `wheelie-daemon` after editing.
+Available sections: top-level `theme` (`"dark"`, `"light"`, or `"gta"`), `[keys]` (GDK keysym names like `Tab`, `Escape`, `grave`), `[wheel]` (`outer_radius`, `inner_radius`, `icon_size`), `[colors]` (optional `#rrggbb` or `#rrggbbaa` overrides on top of the theme), and `[animation]` (`speed_ms`, set `0` to disable). Restart `wheelie-daemon` after editing.
+
+#### Themes
+
+Wheelie ships with three built-in themes:
+
+| Theme | Look |
+|---|---|
+| `dark` *(default)* | Dark translucent slices with a subtle light outline and bright highlight |
+| `light` | Frosted light slices with a crisp blue highlight for bright desktops |
+| `gta` | Original high-contrast midnight-slate and sky-cyan radial HUD |
+
+To try a theme, set `theme` in `~/.config/wheelie/config.toml`, validate it, and restart Wheelie:
+
+```bash
+mkdir -p ~/.config/wheelie
+printf 'theme = "gta"\n' > ~/.config/wheelie/config.toml   # or "light" or "dark"
+wheelie config check
+./scripts/wheelie-off.sh && ./scripts/wheelie-on.sh
+```
+
+Any field under `[colors]` (`slice`, `slice_empty`, `slice_selected` / `selected`, `outline`, `hub`, `text`) overrides only that colour on top of the chosen theme:
+
+```toml
+theme = "gta"
+
+[colors]
+selected = "#f59e0bee"
+outline = "#fde68a80"
+```
 
 ### Known limitations (v0.1.0)
 

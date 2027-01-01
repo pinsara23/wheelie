@@ -9,7 +9,7 @@ use gdk4_x11::X11Surface;
 use gtk::prelude::*;
 use gtk::{gdk, glib};
 use wheelie_backends::IconFinder;
-use wheelie_core::{Config, Slice, Wheel};
+use wheelie_core::{Config, Slice, Theme, Wheel};
 use wheelie_ui::{KeyAction, KeyMap, SliceView, WheelWidget};
 
 use crate::Shared;
@@ -38,6 +38,7 @@ pub struct Ui {
     daemon: Shared,
     icons: IconFinder,
     config: Config,
+    theme: Theme,
     keys: KeyMap,
     open: RefCell<Option<OpenWheel>>,
 }
@@ -52,12 +53,19 @@ struct OpenWheel {
 
 impl Ui {
     /// Creates the GTK-side state. Scans `.desktop` files once, up front.
-    pub fn new(app: gtk::Application, daemon: Shared, config: Config, keys: KeyMap) -> Rc<Self> {
+    pub fn new(
+        app: gtk::Application,
+        daemon: Shared,
+        config: Config,
+        theme: Theme,
+        keys: KeyMap,
+    ) -> Rc<Self> {
         Rc::new(Self {
             app,
             daemon,
             icons: IconFinder::new(),
             config,
+            theme,
             keys,
             open: RefCell::new(None),
         })
@@ -72,7 +80,7 @@ impl Ui {
             icon: None,
         }];
         let size = self.config.wheel.window_size();
-        let view = WheelWidget::new(&dummy, &self.config.wheel, &self.config.colors);
+        let view = WheelWidget::new(&dummy, &self.config.wheel, &self.theme);
         view.show_selection(Some(0), " ");
         let window = gtk::ApplicationWindow::builder()
             .application(&self.app)
@@ -109,7 +117,7 @@ impl Ui {
 
         let views = slice_views(&self.icons, &wheel);
         let size = self.config.wheel.window_size();
-        let view = WheelWidget::new(&views, &self.config.wheel, &self.config.colors);
+        let view = WheelWidget::new(&views, &self.config.wheel, &self.theme);
         let window = gtk::ApplicationWindow::builder()
             .application(&self.app)
             .title("Wheelie")

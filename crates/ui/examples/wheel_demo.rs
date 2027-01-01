@@ -32,8 +32,9 @@ fn main() -> gtk::glib::ExitCode {
 
 fn build_ui(app: &gtk::Application) {
     let config = Config::load().unwrap_or_default();
+    let theme = config.resolved_theme().unwrap_or_default();
     let keys_map = KeyMap::from_config(&config.keys).unwrap_or_default();
-    load_css(&config.colors);
+    load_css(&theme);
 
     let backend = match X11Backend::connect() {
         Ok(backend) => backend,
@@ -47,7 +48,7 @@ fn build_ui(app: &gtk::Application) {
     let views = slice_views(&wheel);
 
     let size = config.wheel.window_size();
-    let view = WheelWidget::new(&views, &config.wheel, &config.colors);
+    let view = WheelWidget::new(&views, &config.wheel, &theme);
     let window = gtk::ApplicationWindow::builder()
         .application(app)
         .title("Wheelie")
