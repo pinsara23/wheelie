@@ -5,9 +5,9 @@ Updated at the end of every work session. The newest session goes at the top of 
 📍 Current position
 	
 Phase	Phase 2: More desktops + config
-Current step	2.3 wlroots backend (foreign-toplevel protocol) + layer-shell overlay
-Status	Step 2.2 complete on branch feat/2.2-themes: Theme type in core with built-in dark, light and gta themes, top-level theme config field with [colors] overrides, all hardcoded colours removed from crates/ui, thin slice/hub outlines, README Themes guide. 83 tests passing.
-Branch	feat/2.2-themes (next: merge to main, then feat/2.3-wlroots)
+Current step	2.3c Layer-shell overlay (optional `layer-shell` feature) + 2.3d Sway/Hyprland docs
+Status	Steps 2.3a + 2.3b complete on branch feat/2.3-wlroots: daemon uses Box<dyn WindowBackend + Send>, Placement enum, --backend x11|wlroots + auto-detect; WlrootsBackend (wayland-client 0.31 + wayland-protocols-wlr 0.3) + examples/wlr_list.rs. 90 tests passing. Paused before 2.3c so you can test nested Sway and install gtk4-layer-shell if desired.
+Branch	feat/2.3-wlroots (continuing with 2.3c + 2.3d next)
 Last updated	2027-01-01
 Next actions
 (Optional) Test the release download as a new user: unpack the tarball, ./scripts/wheelie-on.sh, Alt+Tab, ./scripts/wheelie-off.sh
@@ -46,6 +46,7 @@ Repo + README	2026-12-09	Initial commit	Repo pinsara23/wheelie created
 Polish before 2.1	2026-12-15	ef6b8fe feat(icons): show friendly app names from .desktop Name= in hub + ac7dd79 perf(daemon): pre-warm GTK at startup so the first open is fast + 257e700 chore(scripts): add optional daemon autostart in wheelie-on/off (branch chore/polish-before-2.1)	DesktopEntry.name + IconFinder::name() with fallback to app_id (+2 unit tests, 66 total); Ui::prewarm() builds, invisibly maps, and closes a hidden wheel on startup (release first-open 39–57 ms → 5–8 ms); wheelie-on.sh writes ~/.config/autostart/wheelie-daemon.desktop (optional --no-autostart) with env GSK_RENDERER=cairo, wheelie-off.sh removes it; PROJECT_GUIDE.md tracker updated to Phase 1 done (v0.1.0).
 2.1 TOML config	2026-12-16	feat(config): add TOML config, open animation, and config check (branch feat/2.1-config)	crates/core/src/config.rs (Config, KeysConfig, WheelConfig, ColorsConfig, AnimationConfig, Color #rrggbb/#rrggbbaa, config_path, ConfigError); ui KeyMap (gdk::Key::from_name + KeyError), config-driven WheelWidget + ease_out_cubic open animation, wheelie config check; daemon startup load with fallback to defaults; docs/config.example.toml + README section. Dep: toml = "0.8" (0.8.23). 77 tests total.
 2.2 Themes	2027-01-01	feat(theme): add built-in dark, light and gta themes with slice outlines (branch feat/2.2-themes)	crates/core/src/theme.rs (Theme, ThemeError, BUILTIN_THEMES, dark/light/gta palettes, with_overrides); Config.theme = "dark" default + Option<Color> overrides in ColorsConfig (with outline and selected alias); crates/ui reads all colours, opacity and font_size from Theme and strokes 1.5 px slice/hub outlines via cairo fill_preserve + stroke; docs/config.example.toml + README Themes guide. 83 tests total.
+2.3a + 2.3b Backend-agnostic daemon + wlroots backend	2027-01-01	refactor(daemon) + feat(backends): Box<dyn WindowBackend + Send>, Placement, --backend, WlrootsBackend (branch feat/2.3-wlroots)	Blanket impl WindowBackend for Box<B: WindowBackend + ?Sized>; crates/daemon/src/placement.rs (Placement::X11(Box<X11Backend>) / Placement::Wayland, Rect + 4 tests); --backend x11|wlroots + WAYLAND_DISPLAY auto-detect (+2 CLI tests); crates/backends/src/wlroots.rs (WlrootsBackend via zwlr_foreign_toplevel_manager_v1, blocking_dispatch thread, WindowTracker + 4 unit tests, examples/wlr_list.rs). Deps: wayland-client 0.31.15, wayland-protocols-wlr 0.3.12. 90 tests total.
 🔍 Findings
 
 Technical discoveries, gotchas and things that worked or didn't. Add to this, don't delete.
@@ -133,6 +134,10 @@ Date	Area	Finding
 2026-12-16	UX	Open animation scales slices from 85%→100% and fades the overlay opacity with cubic ease-out over animation.speed_ms using a 16 ms glib::timeout_add_local timer (ControlFlow::Break when done or closed; no timer at all when speed_ms == 0). Keeps < 50 ms open time and 0% idle CPU.
 2027-01-01	Themes	Making ColorsConfig fields Option<Color> lets Config distinguish "omitted (inherit from chosen theme)" from "explicitly overridden". #[serde(alias = "selected")] accepts both slice_selected and selected in TOML.
 2027-01-01	GTK	Cairo's fill_preserve() keeps the current path after filling a slice so stroke() can immediately draw a crisp 1.5 px outline around the exact same arc segment without rebuilding the path. Applying theme.opacity to root.set_opacity() dims slices, outlines, icons, and text uniformly without double-multiplying alpha.
+2027-01-01	Wayland	Ubuntu 24.04 (noble) apt repos do NOT package libgtk4-layer-shell-dev (only GTK 3's libgtk-layer-shell-dev). Agreed plan for 2.3c: keep gtk4-layer-shell behind an optional Cargo feature (`layer-shell`) and build gtk4-layer-shell from source (meson/ninja) in CI and release workflows.
+2027-01-01	Wayland	Wayland has no global window IDs: WlrootsBackend keeps a single Wayland Connection + background blocking_dispatch thread sharing Arc<Mutex<SharedState>> so list_windows(), activate(), close(), and subscribe() all see the exact same u64 WindowId <-> ZwlrForeignToplevelHandleV1 mapping with 0% idle CPU.
+2027-01-01	Wayland	wayland-client 0.31 requires event_created_child! on Dispatch<ZwlrForeignToplevelManagerV1, ()> for EVT_TOPLEVEL_OPCODE so server-created ZwlrForeignToplevelHandleV1 objects attach cleanly to the event queue.
+2027-01-01	Clippy	Rust 1.100 clippy::chunks_exact_to_as_chunks prefers slice::as_chunks::<4>() over chunks_exact(4) for fixed-size byte chunks, yielding &[u8; 4] directly without manual array indexing.
 🦀 Rust concepts learned
 Concept	Learned in step	My notes / where to read more
 rustup, toolchains, components	0.1	rustup manages toolchains (stable); rustfmt, clippy, rust-analyzer are components. https://rust-lang.github.io/rustup/
@@ -261,6 +266,11 @@ FromStr trait & u8::from_str_radix	2.1	Standard trait for parsing strings (s.par
 #[serde(alias = "...")]	2.2	Lets serde accept an alternative field name in TOML (e.g. `selected` as an alias for `slice_selected`) without breaking existing configs.
 #[error(transparent)]	2.2	In thiserror, delegates Display and Error::source directly to the wrapped error (ConfigError::Theme wraps ThemeError without repeating its message).
 cairo::Context::fill_preserve + stroke	2.2	fill_preserve() paints inside a path without clearing it, so stroke() can draw a border around the exact same shape right afterwards.
+Trait objects vs generics (Box<dyn Trait + Send> vs <B: Trait>)	2.3a	Generics pick one concrete type at compile time (zero overhead, e.g. Daemon<MockBackend> in tests); trait objects pick the concrete type at runtime via a vtable pointer (Box<dyn WindowBackend + Send> for X11 vs wlroots).
+?Sized & blanket impl for Box<B>	2.3a	impl<B: WindowBackend + ?Sized> WindowBackend for Box<B> lets Box<dyn WindowBackend + Send> satisfy B: WindowBackend (dyn Trait is unsized, so ?Sized relaxes the default Sized bound).
+Boxing large enum variants (clippy::large_enum_variant)	2.3a	Placement::X11(Box<X11Backend>) shrinks the enum from ~536 bytes down to pointer size so the Wayland variant doesn't waste stack space.
+wayland-client Dispatch & event_created_child!	2.3b	wayland-client 0.31 routes protocol events to Dispatch<Proxy, UserData> impls on a queue state struct; event_created_child! declares child objects created by the compositor (toplevel handles).
+slice::as_chunks::<N>()	2.3b	Splits a &[u8] into (&[[u8; N]], &[u8]) with fixed-size arrays, letting u32::from_ne_bytes(*chunk) decode native-endian Wayland state arrays without bounds checks.
 🐛 Problems & fixes
 Date	Problem	Cause	Fix
 2026-12-09	VS Code settings.json invalid after adding [rust] block	Missing comma after the github.copilot.enable object	Added , between the two entries
@@ -281,7 +291,12 @@ Date	Problem	Cause	Fix
 2026-12-12	Release workflow showed "0 workflow runs" after merging	The v0.1.0 tag had not been created/pushed yet (git log showed no tag: decoration)	git tag -a v0.1.0 -m ".." on the merged main + git push origin v0.1.0; workflow ran green
 2026-12-15	error[E0034]: multiple applicable items in scope for window.realize()	Both gtk::prelude::NativeExt and WidgetExt define realize()	Disambiguated with WidgetExt::realize(&window)
 2026-12-15	Pre-warming with realize() only reduced debug first-open from ~66 ms to ~58 ms	realize() creates the X11 surface but skips first layout, Pango font loading, and GSK/Cairo renderer init	Changed prewarm() to present() an opacity(0.0), non-focusable wheel and close it in connect_map via glib::idle_add_local_once; release first-open dropped from 39–57 ms to 5–8 ms
+2027-01-01	clippy::large_enum_variant on Placement::X11(X11Backend)	X11Backend is ~536 bytes while Placement::Wayland is 0 bytes	Boxed the X11 payload as Placement::X11(Box<X11Backend>)
+2027-01-01	clippy::chunks_exact_to_as_chunks in wlroots.rs	Rust 1.100 prefers as_chunks::<4>() over chunks_exact(4)	Switched state_has_activated to bytes.as_chunks::<4>().0.iter()
+2027-01-01	libgtk4-layer-shell-dev unavailable on Ubuntu 24.04 apt	Not packaged until newer Ubuntu releases (24.04 only has GTK 3 libgtk-layer-shell-dev)	Deferred 2.3c behind an optional `layer-shell` Cargo feature + building gtk4-layer-shell from source in CI/release
 📓 Session log
+2027-01-01: Steps 2.3a + 2.3b (backend-agnostic daemon + wlroots backend)
+Branch feat/2.3-wlroots: discovered libgtk4-layer-shell-dev is not in Ubuntu 24.04 apt, so agreed to implement 2.3a + 2.3b first and gate 2.3c behind an optional `layer-shell` feature. (2.3a) Added blanket impl WindowBackend for Box<B: ?Sized>, moved X11-only pointer/placement into crates/daemon/src/placement.rs (Placement::X11(Box<X11Backend>) / Placement::Wayland), switched daemon to Box<dyn WindowBackend + Send>, and added --backend x11|wlroots + WAYLAND_DISPLAY auto-detection (+3 daemon tests). (2.3b) Added wayland-client 0.31.15 + wayland-protocols-wlr 0.3.12, implemented WlrootsBackend (zwlr_foreign_toplevel_manager_v1, monotonic u64 WindowId, background blocking_dispatch thread, pure WindowTracker + 4 unit tests), added examples/wlr_list.rs, and wired WlrootsBackend into daemon startup. 90 tests passing.
 2027-01-01: Step 2.2 Themes (dark, light, gta)
 Branch feat/2.2-themes: added crates/core/src/theme.rs (Theme struct with slice/slice_empty/selected/outline/hub/text/opacity/font_size, built-in dark, light, and original gta themes, Theme::from_name, Theme::with_overrides, 3 unit tests). Added top-level `theme = "dark"` to Config, switched ColorsConfig fields to Option<Color> (adding outline + selected alias), added Config::resolved_theme() + theme validation (+3 tests in config.rs, 83 total). Updated crates/ui CSS and Cairo drawing to read every colour, opacity, and font size from Theme and stroke thin 1.5 px slice/hub outlines via fill_preserve() + stroke(). Wired resolved Theme through daemon and wheel_demo, updated wheelie config check output, docs/config.example.toml, README Themes section, PROJECT_GUIDE.md, and PROGRESS.md.
 2026-12-16: Step 2.1 TOML config

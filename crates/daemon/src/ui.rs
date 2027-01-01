@@ -5,14 +5,14 @@ use std::cell::RefCell;
 use std::rc::Rc;
 use std::time::{Duration, Instant};
 
-use gdk4_x11::X11Surface;
+use gtk::glib;
 use gtk::prelude::*;
-use gtk::{gdk, glib};
 use wheelie_backends::IconFinder;
 use wheelie_core::{Config, Slice, Theme, Wheel};
 use wheelie_ui::{KeyAction, KeyMap, SliceView, WheelWidget};
 
 use crate::Shared;
+use crate::placement::Placement;
 
 /// How often to check whether Alt is still held while the wheel is open.
 const ALT_POLL: Duration = Duration::from_millis(25);
@@ -36,6 +36,7 @@ pub enum UiCommand {
 pub struct Ui {
     app: gtk::Application,
     daemon: Shared,
+    placement: Placement,
     icons: IconFinder,
     config: Config,
     theme: Theme,
@@ -56,6 +57,7 @@ impl Ui {
     pub fn new(
         app: gtk::Application,
         daemon: Shared,
+        placement: Placement,
         config: Config,
         theme: Theme,
         keys: KeyMap,
@@ -63,6 +65,7 @@ impl Ui {
         Rc::new(Self {
             app,
             daemon,
+            placement,
             icons: IconFinder::new(),
             config,
             theme,
@@ -127,6 +130,7 @@ impl Ui {
             .default_height(size)
             .child(view.widget())
             .build();
+        self.placement.configure(&window);
 
         let keys = gtk::EventControllerKey::new();
         let ui = Rc::clone(self);
@@ -152,25 +156,25 @@ impl Ui {
             glib::Propagation::Proceed
         });
 
-        // Once the window is on screen, centre it and give it focus.
+        // Once the window is on screen, let the placement layer position/focus it.
         let ui = Rc::clone(self);
         window.connect_map(move |window| {
-            ui.place(window);
+            ui.placement.on_map(window, size);
             eprintln!(
                 "wheelie-daemon: wheel shown {} ms after the request",
                 requested.elapsed().as_millis()
             );
         });
 
-        // Opened with Alt held (the Alt+Tab shortcut): switch as soon as
+        // Opened with Alt held (the Alt+Tab shortcut on X11): switch as soon as
         // Alt is released, even if the key release never reaches us.
-        if self.alt_held() {
+        if self.placement.alt_held() {
             let ui = Rc::clone(self);
             glib::timeout_add_local(ALT_POLL, move || {
                 if ui.open.borrow().is_none() {
                     return glib::ControlFlow::Break;
                 }
-                if ui.alt_held() {
+                if ui.placement.alt_held() {
                     return glib::ControlFlow::Continue;
                 }
                 ui.handle(KeyAction::Confirm);
@@ -251,47 +255,12 @@ impl Ui {
         }
     }
 
-    /// `true` while an Alt key is held down.
-    fn alt_held(&self) -> bool {
-        self.daemon
-            .lock()
-            .ok()
-            .and_then(|daemon| daemon.backend().pointer().ok())
-            .is_some_and(|pointer| pointer.alt_held)
-    }
-
     /// Closes the wheel, if it's open.
     fn close(&self) {
         // Take it out first, so no borrow is held while GTK closes it.
         let open = self.open.borrow_mut().take();
         if let Some(open) = open {
             open.window.close();
-        }
-    }
-
-    /// Centres the wheel on the monitor under the mouse and focuses it.
-    fn place(&self, window: &gtk::ApplicationWindow) {
-        let Some(surface) = window.surface().and_downcast::<X11Surface>() else {
-            return; // Not running on X11.
-        };
-        let Ok(xid) = u32::try_from(surface.xid()) else {
-            return;
-        };
-        let Ok(daemon) = self.daemon.lock() else {
-            return;
-        };
-        let backend = daemon.backend();
-        let pointer = backend.pointer().ok();
-        let monitors = monitor_rects();
-        let target = pointer
-            .and_then(|p| monitors.iter().find(|m| m.contains(p.x, p.y)))
-            .or(monitors.first());
-        let Some(monitor) = target else {
-            return;
-        };
-        let (x, y) = monitor.centre_for(self.config.wheel.window_size());
-        if let Err(err) = backend.place_and_focus(xid, x, y) {
-            eprintln!("wheelie-daemon: could not place the wheel: {err}");
         }
     }
 }
@@ -331,85 +300,9 @@ fn slice_views(icons: &IconFinder, wheel: &Wheel) -> Vec<SliceView> {
         .collect()
 }
 
-/// A monitor's area in X11 screen pixels.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-struct Rect {
-    x: i32,
-    y: i32,
-    width: i32,
-    height: i32,
-}
-
-impl Rect {
-    fn contains(&self, x: i32, y: i32) -> bool {
-        x >= self.x && x < self.x + self.width && y >= self.y && y < self.y + self.height
-    }
-
-    /// Top-left corner that centres a square of `size` (logical pixels)
-    /// on this monitor.
-    fn centre_for(&self, size: i32) -> (i32, i32) {
-        (
-            self.x + (self.width - size) / 2,
-            self.y + (self.height - size) / 2,
-        )
-    }
-}
-
-/// All monitors, in X11 screen pixels.
-fn monitor_rects() -> Vec<Rect> {
-    let Some(display) = gdk::Display::default() else {
-        return Vec::new();
-    };
-    display
-        .monitors()
-        .iter::<gdk::Monitor>()
-        .flatten()
-        .map(|monitor| {
-            let g = monitor.geometry();
-            let scale = monitor.scale_factor();
-            Rect {
-                x: g.x() * scale,
-                y: g.y() * scale,
-                width: g.width() * scale,
-                height: g.height() * scale,
-            }
-        })
-        .collect()
-}
-
 #[cfg(test)]
 mod tests {
     use super::*;
-
-    const LAPTOP: Rect = Rect {
-        x: 0,
-        y: 0,
-        width: 1920,
-        height: 1080,
-    };
-    const EXTERNAL: Rect = Rect {
-        x: 1920,
-        y: 0,
-        width: 2560,
-        height: 1440,
-    };
-
-    #[test]
-    fn centres_on_a_single_monitor() {
-        assert_eq!(LAPTOP.centre_for(440), (740, 320));
-    }
-
-    #[test]
-    fn centres_on_a_second_monitor() {
-        assert_eq!(EXTERNAL.centre_for(440), (1920 + 1060, 500));
-    }
-
-    #[test]
-    fn finds_the_monitor_under_the_pointer() {
-        assert!(LAPTOP.contains(100, 100));
-        assert!(!LAPTOP.contains(1920, 100));
-        assert!(EXTERNAL.contains(1920, 100));
-    }
 
     #[test]
     fn slice_views_use_friendly_name_with_app_id_fallback() -> std::io::Result<()> {

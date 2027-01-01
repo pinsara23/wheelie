@@ -11,12 +11,11 @@ use anyhow::{Context, Result, anyhow};
 use async_channel::Sender;
 use tokio::io::{AsyncBufReadExt, AsyncWriteExt, BufReader};
 use tokio::net::{UnixListener, UnixStream};
-use wheelie_backends::X11Backend;
 use wheelie_core::ipc::{self, Request, Response};
 
-use crate::Shared;
 use crate::state::Daemon;
 use crate::ui::UiCommand;
+use crate::{AnyBackend, Shared};
 
 /// Starts the server on a new thread. `listener` is already bound, so
 /// startup errors were reported before GTK started.
@@ -103,7 +102,7 @@ async fn serve(stream: UnixStream, daemon: &Shared, to_ui: &Sender<UiCommand>) -
 }
 
 /// Locks the daemon state, turning a poisoned lock into an error.
-fn lock(daemon: &Shared) -> Result<MutexGuard<'_, Daemon<X11Backend>>> {
+fn lock(daemon: &Shared) -> Result<MutexGuard<'_, Daemon<AnyBackend>>> {
     daemon
         .lock()
         .map_err(|_| anyhow!("daemon state is poisoned"))

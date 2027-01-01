@@ -5,10 +5,12 @@
 
 pub mod icons;
 pub mod mock;
+pub mod wlroots;
 pub mod x11;
 
 pub use icons::IconFinder;
 pub use mock::MockBackend;
+pub use wlroots::WlrootsBackend;
 pub use x11::{Pointer, X11Backend};
 
 use std::sync::mpsc::Receiver;
@@ -54,4 +56,26 @@ pub trait WindowBackend {
     /// Starts watching for window events. Events arrive on the returned
     /// channel until the backend's connection ends.
     fn subscribe(&self) -> Result<Receiver<WindowEvent>, BackendError>;
+}
+
+impl<B: WindowBackend + ?Sized> WindowBackend for Box<B> {
+    fn name(&self) -> &'static str {
+        (**self).name()
+    }
+
+    fn list_windows(&self) -> Result<Vec<Window>, BackendError> {
+        (**self).list_windows()
+    }
+
+    fn activate(&mut self, id: WindowId) -> Result<(), BackendError> {
+        (**self).activate(id)
+    }
+
+    fn close(&mut self, id: WindowId) -> Result<(), BackendError> {
+        (**self).close(id)
+    }
+
+    fn subscribe(&self) -> Result<Receiver<WindowEvent>, BackendError> {
+        (**self).subscribe()
+    }
 }
