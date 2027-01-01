@@ -96,6 +96,7 @@ impl Ui {
             .default_height(size)
             .child(view.widget())
             .build();
+        self.placement.configure_prewarm(&window);
         window.connect_map(|window| {
             let window = window.clone();
             glib::idle_add_local_once(move || window.close());

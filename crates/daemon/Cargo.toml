@@ -8,12 +8,18 @@ license.workspace = true
 authors.workspace = true
 repository.workspace = true
 
+[features]
+default = []
+# Enables Wayland layer-shell positioning via the gtk4-layer-shell C library.
+layer-shell = ["dep:gtk4-layer-shell"]
+
 [dependencies]
 wheelie-core.workspace = true
 wheelie-backends.workspace = true
 wheelie-ui.workspace = true
 gtk.workspace = true
 gdk4-x11.workspace = true
+gtk4-layer-shell = { workspace = true, optional = true }
 tokio.workspace = true
 async-channel.workspace = true
 anyhow.workspace = true

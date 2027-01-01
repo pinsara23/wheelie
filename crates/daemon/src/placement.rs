@@ -15,17 +15,34 @@ pub enum Placement {
     /// X11: centres and focuses the window via EWMH once mapped, and polls
     /// the X11 pointer mask for Alt release.
     X11(Box<X11Backend>),
-    /// Wayland: no X11 positioning or Alt polling (layer-shell placement
-    /// hooks into [`Placement::configure`] in Step 2.3c).
+    /// Wayland: uses `gtk4-layer-shell` (when built with the `layer-shell`
+    /// feature) on the Overlay layer with exclusive keyboard and no Alt
+    /// polling (GTK delivers the Alt key-release event directly).
     Wayland,
 }
 
 impl Placement {
-    /// Configures a wheel window before `present()` (hook for Wayland
-    /// layer-shell; no-op on X11).
-    pub fn configure(&self, _window: &gtk::ApplicationWindow) {
+    /// Configures the wheel window before `present()`.
+    ///
+    /// On Wayland (with `--features layer-shell`), turns the window into a
+    /// centred `Overlay` layer surface with `Exclusive` keyboard focus so the
+    /// wheel floats above all windows and receives the Alt key-release event.
+    pub fn configure(&self, window: &gtk::ApplicationWindow) {
         match self {
-            Self::X11(_) | Self::Wayland => {}
+            Self::X11(_) => {}
+            Self::Wayland => configure_layer_shell(window, true),
+        }
+    }
+
+    /// Configures the invisible startup pre-warm window before `present()`.
+    ///
+    /// On Wayland (with `--features layer-shell`), uses the `Overlay` layer
+    /// with `KeyboardMode::None` so pre-warming never disturbs tiled windows
+    /// or steals keyboard focus.
+    pub fn configure_prewarm(&self, window: &gtk::ApplicationWindow) {
+        match self {
+            Self::X11(_) => {}
+            Self::Wayland => configure_layer_shell(window, false),
         }
     }
 
@@ -64,6 +81,37 @@ impl Placement {
         }
     }
 }
+
+/// Attaches a GTK window to the Wayland `zwlr_layer_shell_v1` Overlay layer
+/// with no anchors (centred by the compositor).
+#[cfg(feature = "layer-shell")]
+fn configure_layer_shell(window: &gtk::ApplicationWindow, interactive: bool) {
+    use gtk4_layer_shell::{KeyboardMode, Layer, LayerShell};
+
+    if !gtk4_layer_shell::is_supported() {
+        eprintln!(
+            "wheelie-daemon: compositor does not support zwlr_layer_shell_v1; showing normal window"
+        );
+        return;
+    }
+
+    window.init_layer_shell();
+    window.set_namespace(Some(if interactive {
+        "wheelie"
+    } else {
+        "wheelie-prewarm"
+    }));
+    window.set_layer(Layer::Overlay);
+    // All four anchors stay unset (false), so the compositor centres the surface.
+    window.set_keyboard_mode(if interactive {
+        KeyboardMode::Exclusive
+    } else {
+        KeyboardMode::None
+    });
+}
+
+#[cfg(not(feature = "layer-shell"))]
+fn configure_layer_shell(_window: &gtk::ApplicationWindow, _interactive: bool) {}
 
 /// A monitor's area in X11 screen pixels.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]

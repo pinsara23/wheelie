@@ -240,11 +240,11 @@ Begin with: *"Current step: X.Y (name). Status: … Problem/goal today: …"*
 - [ ] Phase 2: More desktops + config
   - [x] 2.1 TOML config (`keys`, `wheel`, `colors`, `animation`) + `wheelie config check`
   - [x] 2.2 Themes (`dark`, `light`, `gta`) + slice outlines + `[colors]` overrides
-  - [ ] 2.3 wlroots backend + layer-shell overlay (2.3a daemon refactor + 2.3b wlroots backend done; 2.3c layer-shell + 2.3d docs next)
+  - [x] 2.3 wlroots backend (`zwlr_foreign_toplevel_manager_v1`) + `gtk4-layer-shell` overlay + Sway/Hyprland docs
 - [ ] Phase 3: GNOME + polish
 - [ ] Phase 4: Distribution
 
-**Current step:** 2.3c Layer-shell overlay (`gtk4-layer-shell` optional feature) + 2.3d Sway/Hyprland docs
+**Current step:** 2.4 KDE backend (KWin script + D-Bus)
 
 ---
 

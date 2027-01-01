@@ -54,6 +54,12 @@ fn main() -> Result<()> {
     let choice = parse_backend_arg(&args)?;
     let (backend, placement) = connect_backend(choice)?;
     println!("wheelie-daemon: using backend {}", backend.name());
+    #[cfg(not(feature = "layer-shell"))]
+    if matches!(placement, Placement::Wayland) {
+        eprintln!(
+            "wheelie-daemon: built without `layer-shell` feature; Wayland overlay will use a normal window (rebuild with `--features layer-shell` once libgtk4-layer-shell is installed)"
+        );
+    }
 
     let events = backend
         .subscribe()
