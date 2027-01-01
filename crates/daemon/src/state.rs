@@ -22,11 +22,6 @@ impl<B: WindowBackend> Daemon<B> {
         Ok(Self { backend, mru })
     }
 
-    /// The window backend.
-    pub fn backend(&self) -> &B {
-        &self.backend
-    }
-
     /// Updates the MRU order from a live window event.
     pub fn apply(&mut self, event: WindowEvent) {
         match event {

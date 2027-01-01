@@ -240,10 +240,11 @@ Begin with: *"Current step: X.Y (name). Status: … Problem/goal today: …"*
 - [ ] Phase 2: More desktops + config
   - [x] 2.1 TOML config (`keys`, `wheel`, `colors`, `animation`) + `wheelie config check`
   - [x] 2.2 Themes (`dark`, `light`, `gta`) + slice outlines + `[colors]` overrides
+  - [x] 2.3 wlroots backend (`zwlr_foreign_toplevel_manager_v1`) + `gtk4-layer-shell` overlay + Sway/Hyprland docs
 - [ ] Phase 3: GNOME + polish
 - [ ] Phase 4: Distribution
 
-**Current step:** 2.3 wlroots backend (foreign-toplevel protocol) + layer-shell overlay
+**Current step:** 2.4 KDE backend (KWin script + D-Bus)
 
 ---
 
@@ -271,6 +272,8 @@ Begin with: *"Current step: X.Y (name). Status: … Problem/goal today: …"*
 | 2026-12-15 | Pre-warm GTK with one invisible (`opacity(0.0)`) non-focusable wheel closed on idle | `realize()` alone didn't warm fonts/renderer; invisible map cut first-open time from ~47 ms to ~7 ms |
 | 2026-12-16 | Keys stored as strings in `core::config`; converted to `gdk::Key` in `ui::KeyMap` | Keeps `wheelie-core` free of GTK while still validating keysym names in `wheelie config check` and daemon startup |
 | 2027-01-01 | `[colors]` fields are `Option<Color>` layered on top of a built-in `Theme` (`dark`, `light`, `gta`) | Lets users switch themes with one line while still overriding individual colours cleanly; zero hardcoded colours left in `crates/ui` |
+| 2027-01-01 | Daemon uses `Box<dyn WindowBackend + Send>` + `Placement` enum (`X11(Box<X11Backend>)` / `Wayland`) | Backend chosen at runtime (`--backend` / auto-detect); X11-only pointer/placement stays isolated from `WindowBackend` |
+| 2027-01-01 | `gtk4-layer-shell` will be an optional Cargo feature (`layer-shell`), built from source in CI/release on `ubuntu-24.04` | Ubuntu 24.04 apt lacks `libgtk4-layer-shell-dev` (only GTK 3's `libgtk-layer-shell-dev` exists); keeps default builds working cleanly on 24.04 |
 
 ---
 

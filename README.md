@@ -8,7 +8,7 @@
 
 Hold a key combo, tap through a radial wheel of your open apps (with their real icons), release to switch. Fast, keyboard-only, and built to work across Linux desktops.
 
-> **Status:** v0.1.0, the first release. Works on **X11** sessions (tested on Ubuntu 24.04, GNOME on Xorg). Wayland support is planned.
+> **Status:** Works on **X11** sessions (tested on Ubuntu 24.04, GNOME on Xorg) and **wlroots Wayland** compositors (Sway, Hyprland). KDE and GNOME Wayland support are planned.
 
 ---
 
@@ -61,10 +61,10 @@ Hold a key combo, tap through a radial wheel of your open apps (with their real 
 
 ## Supported desktops
 
-| Any X11 session (incl. Ubuntu "on Xorg") | `x11rb` (EWMH) | ✅ v0.1.0 (tested on GNOME / Xorg) |
+| Desktop | Backend | Status |
 |---|---|---|
-| Any X11 session (incl. Ubuntu "on Xorg") | `x11rb` (EWMH) | 🔨 In progress (MVP) |
-| Sway, Hyprland, other wlroots compositors | foreign-toplevel protocol / IPC | 📋 Planned |
+| Any X11 session (incl. Ubuntu "on Xorg") | `x11rb` (EWMH) | ✅ Supported (tested on GNOME / Xorg) |
+| Sway, Hyprland, other wlroots compositors | `zwlr_foreign_toplevel_manager_v1` + `gtk4-layer-shell` | ✅ Supported (in Phase 2) |
 | KDE Plasma (Wayland) | KWin script + D-Bus | 📋 Planned |
 | GNOME (Wayland) | GNOME Shell extension + D-Bus | 📋 Planned |
 
@@ -100,12 +100,30 @@ wheelie/
 
 ## Install
 
-Wheelie needs an **X11 session**. On Ubuntu, pick "Ubuntu on Xorg" from the gear icon on the login screen.
+Wheelie supports **X11** (including "Ubuntu on Xorg") and **wlroots Wayland** compositors (**Sway**, **Hyprland**).
+
+### Runtime requirements
+
+- **GTK 4** (`libgtk-4-1` on Debian/Ubuntu, `gtk4` on Fedora/Arch — installed by default on Ubuntu 24.04)
+- **GTK 4 Layer Shell** (required for the Wayland overlay; optional on X11):
+  - Ubuntu 24.10+ / Debian Trixie+: `sudo apt install libgtk4-layer-shell0` (build: `libgtk4-layer-shell-dev`)
+  - Fedora: `sudo dnf install gtk4-layer-shell` (build: `gtk4-layer-shell-devel`)
+  - Arch: `sudo pacman -S gtk4-layer-shell`
+  - Ubuntu 24.04 LTS: `libgtk4-layer-shell-dev` is not yet in apt — build from source once:
+
+    ```bash
+    sudo apt install meson ninja-build libwayland-dev wayland-protocols libgtk-4-dev
+    git clone --depth 1 --branch v1.3.0 https://github.com/wmww/gtk4-layer-shell.git /tmp/gtk4-layer-shell
+    meson setup /tmp/gtk4-layer-shell/build /tmp/gtk4-layer-shell -Dintrospection=false -Dvapi=false -Dtests=false -Dsmoke-tests=false -Dexamples=false -Ddocs=false
+    ninja -C /tmp/gtk4-layer-shell/build
+    sudo ninja -C /tmp/gtk4-layer-shell/build install
+    sudo ldconfig
+    ```
 
 ### From a release (Ubuntu 24.04 or newer, x86_64)
 
 1. Download `wheelie-v0.1.0-x86_64-linux.tar.gz` from the [Releases](https://github.com/pinsara23/wheelie/releases) page.
-2. Unpack it and turn Wheelie on:
+2. Unpack it and turn Wheelie on (GNOME on Xorg):
 
    ```bash
    tar xzf wheelie-v0.1.0-x86_64-linux.tar.gz
@@ -115,8 +133,6 @@ Wheelie needs an **X11 session**. On Ubuntu, pick "Ubuntu on Xorg" from the gear
 
 3. Hold `Alt` and press `Tab`. To go back to GNOME's switcher: `./scripts/wheelie-off.sh`.
 
-GTK 4 is needed at runtime (`libgtk-4-1`, installed by default on Ubuntu 24.04).
-
 ### From source
 
 ```bash
@@ -125,10 +141,56 @@ curl --proto '=https' --tlsv1.2 -sSf https://sh.rustup.rs | sh
 
 git clone https://github.com/pinsara23/wheelie.git
 cd wheelie
-./scripts/wheelie-on.sh     # builds in release mode, starts the daemon, binds Alt+Tab
+
+# X11 (GNOME on Xorg): builds in release mode, starts daemon, binds Alt+Tab
+./scripts/wheelie-on.sh
+
+# Wayland (Sway / Hyprland, once gtk4-layer-shell is installed):
+cargo build --release -p wheelie-ui
+cargo build --release -p wheelie-daemon --features layer-shell
 ```
 
-Run the tests with `cargo test --workspace`.
+Run the tests with `cargo test --workspace` (and `cargo test -p wheelie-daemon --features layer-shell` when `gtk4-layer-shell` is installed).
+
+### Sway (Wayland)
+
+1. Build with `layer-shell` enabled (see above) and copy `target/release/wheelie` and `target/release/wheelie-daemon` onto your `PATH` (for example `~/.local/bin/`).
+2. Add the daemon and `Alt+Tab` binding to `~/.config/sway/config`:
+
+   ```sway
+   # Start Wheelie daemon at login (auto-detects wlroots via WAYLAND_DISPLAY)
+   exec GSK_RENDERER=cairo wheelie-daemon
+
+   # Open the wheel with Alt+Tab (hold Alt, tap Tab, release Alt to switch)
+   bindsym Mod1+Tab exec wheelie show
+   ```
+
+3. Reload Sway (`Super+Shift+C`). Hold `Alt`, tap `Tab`, and release `Alt` to switch.
+
+### Hyprland (Wayland)
+
+1. Build with `layer-shell` enabled and place `wheelie` and `wheelie-daemon` on your `PATH` (e.g. `~/.local/bin/`).
+2. Add the daemon and `Alt+Tab` binding to `~/.config/hypr/hyprland.conf`:
+
+   ```ini
+   # Start Wheelie daemon at login
+   exec-once = env GSK_RENDERER=cairo wheelie-daemon
+
+   # Open the wheel with Alt+Tab
+   bind = ALT, Tab, exec, wheelie show
+   ```
+
+3. Reload Hyprland. Hold `Alt`, tap `Tab`, and release `Alt` to switch.
+
+> **Backend override:** `wheelie-daemon` auto-detects wlroots when `WAYLAND_DISPLAY` is set and falls back to X11. You can force a backend with `wheelie-daemon --backend wlroots` or `wheelie-daemon --backend x11`.
+
+### Wayland (wlroots) known limitations
+
+- Requires `gtk4-layer-shell` (`--features layer-shell`) for the centred `Overlay` surface and exclusive keyboard focus. Without it, the wheel opens as a normal window.
+- Release-to-switch relies on the compositor delivering the `Alt` key-release event to the exclusive layer-shell overlay (Wayland does not allow polling global modifier state). If you tap and release `Alt` faster than the overlay maps, press `Enter` to confirm or `Esc` to cancel.
+- `zwlr_foreign_toplevel_manager_v1` does not report workspaces, so all Wayland windows are treated as having no workspace filter.
+- On multi-monitor setups, the compositor chooses which output gets the centred overlay (typically the currently focused monitor).
+- The "More…" slice (9+ apps) does not open a second ring yet.
 
 ### Commands
 
