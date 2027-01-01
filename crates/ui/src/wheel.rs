@@ -6,13 +6,15 @@ use std::rc::Rc;
 
 use gtk::prelude::*;
 use gtk::{cairo, gdk};
-use wheelie_core::SLICE_COUNT;
-use wheelie_core::config::{ColorsConfig, WheelConfig};
+use wheelie_core::config::WheelConfig;
+use wheelie_core::{SLICE_COUNT, Theme};
 
 use crate::geometry::{point_on_circle, slice_angles, slice_middle};
 
 /// Gap between slices, in radians.
 const GAP: f64 = 0.03;
+/// Width of the thin outline drawn around each slice and the hub, in pixels.
+const SLICE_OUTLINE_WIDTH: f64 = 1.5;
 /// Starting scale factor at the beginning of the open animation.
 const ANIM_START_SCALE: f64 = 0.85;
 /// Icon shown when an app has no icon file.
@@ -33,14 +35,15 @@ pub fn ease_out_cubic(t: f64) -> f64 {
     1.0 - inv * inv * inv
 }
 
-/// Makes window backgrounds transparent and styles the hub label text.
-/// Call once after GTK has started.
-pub fn load_css(colors: &ColorsConfig) {
+/// Makes window backgrounds transparent and styles the hub label text from
+/// `theme`. Call once after GTK has started.
+pub fn load_css(theme: &Theme) {
     let provider = gtk::CssProvider::new();
-    let text = colors.text.to_css_rgba();
+    let text = theme.text.to_css_rgba();
+    let font_size = theme.font_size;
     provider.load_from_data(&format!(
         "window {{ background: transparent; }}
-         .wheel-label {{ color: {text}; font-weight: bold; font-size: 15px; }}"
+         .wheel-label {{ color: {text}; font-weight: bold; font-size: {font_size}px; }}"
     ));
     if let Some(display) = gdk::Display::default() {
         gtk::style_context_add_provider_for_display(
@@ -59,15 +62,17 @@ pub struct WheelWidget {
     label: gtk::Label,
     selected: Rc<Cell<Option<usize>>>,
     progress: Rc<Cell<f64>>,
+    opacity: f64,
 }
 
 impl WheelWidget {
     /// Builds the wheel for up to [`SLICE_COUNT`] slices using `wheel`
-    /// dimensions and `colors`.
-    pub fn new(slices: &[SliceView], wheel: &WheelConfig, colors: &ColorsConfig) -> Self {
+    /// dimensions and `theme` styling.
+    pub fn new(slices: &[SliceView], wheel: &WheelConfig, theme: &Theme) -> Self {
         let filled = slices.len().min(SLICE_COUNT);
         let selected = Rc::new(Cell::new(None));
         let progress = Rc::new(Cell::new(1.0));
+        let opacity = theme.opacity.clamp(0.0, 1.0);
         let size = wheel.window_size();
 
         // Layer 1: the slices, drawn with cairo. The draw function reads
@@ -79,7 +84,7 @@ impl WheelWidget {
         let selected_for_draw = Rc::clone(&selected);
         let progress_for_draw = Rc::clone(&progress);
         let wheel_cfg = wheel.clone();
-        let colors_cfg = colors.clone();
+        let theme_cfg = theme.clone();
         area.set_draw_func(move |_, cr, width, height| {
             if let Err(err) = draw_slices(
                 cr,
@@ -89,7 +94,7 @@ impl WheelWidget {
                 selected_for_draw.get(),
                 progress_for_draw.get(),
                 &wheel_cfg,
-                &colors_cfg,
+                &theme_cfg,
             ) {
                 eprintln!("wheelie: drawing failed: {err}");
             }
@@ -124,6 +129,7 @@ impl WheelWidget {
         root.set_child(Some(&area));
         root.add_overlay(&layer);
         root.add_overlay(&label);
+        root.set_opacity(opacity);
 
         Self {
             root,
@@ -131,6 +137,7 @@ impl WheelWidget {
             label,
             selected,
             progress,
+            opacity,
         }
     }
 
@@ -151,7 +158,7 @@ impl WheelWidget {
     pub fn set_progress(&self, progress: f64) {
         let p = progress.clamp(0.0, 1.0);
         self.progress.set(p);
-        self.root.set_opacity(ease_out_cubic(p));
+        self.root.set_opacity(ease_out_cubic(p) * self.opacity);
         self.area.queue_draw();
     }
 }
@@ -166,7 +173,7 @@ fn draw_slices(
     selected: Option<usize>,
     progress: f64,
     wheel: &WheelConfig,
-    colors: &ColorsConfig,
+    theme: &Theme,
 ) -> Result<(), cairo::Error> {
     let cx = f64::from(width) / 2.0;
     let cy = f64::from(height) / 2.0;
@@ -174,6 +181,7 @@ fn draw_slices(
     let scale = ANIM_START_SCALE + (1.0 - ANIM_START_SCALE) * eased;
     let outer = wheel.outer_radius * scale;
     let inner = wheel.inner_radius * scale;
+    let number_font_size = (theme.font_size * 0.8).max(8.0);
 
     for index in 0..SLICE_COUNT {
         let (start, end) = slice_angles(index);
@@ -186,33 +194,46 @@ fn draw_slices(
         cr.close_path();
 
         let color = if selected == Some(index) {
-            colors.slice_selected
+            theme.selected
         } else if index < filled {
-            colors.slice
+            theme.slice
         } else {
-            colors.slice_empty
+            theme.slice_empty
         };
         cr.set_source_rgba(color.r, color.g, color.b, color.a);
-        cr.fill()?;
+        cr.fill_preserve()?;
+
+        // Thin outline so slices remain visible on matching backgrounds.
+        cr.set_source_rgba(
+            theme.outline.r,
+            theme.outline.g,
+            theme.outline.b,
+            theme.outline.a,
+        );
+        cr.set_line_width(SLICE_OUTLINE_WIDTH);
+        cr.stroke()?;
 
         // Slice number near the outer edge, for the 1-8 keys.
         let (tx, ty) = point_on_circle(cx, cy, (outer - 16.0).max(inner), slice_middle(index));
-        cr.set_source_rgba(
-            colors.text.r,
-            colors.text.g,
-            colors.text.b,
-            colors.text.a * 0.6,
-        );
-        cr.set_font_size(12.0);
+        cr.set_source_rgba(theme.text.r, theme.text.g, theme.text.b, theme.text.a * 0.6);
+        cr.set_font_size(number_font_size);
         cr.move_to(tx - 3.5, ty + 4.0);
         cr.show_text(&(index + 1).to_string())?;
     }
 
-    // Centre hub.
+    // Centre hub with matching thin outline.
     cr.new_path();
     cr.arc(cx, cy, (inner - 6.0).max(1.0), 0.0, std::f64::consts::TAU);
-    cr.set_source_rgba(colors.hub.r, colors.hub.g, colors.hub.b, colors.hub.a);
-    cr.fill()?;
+    cr.set_source_rgba(theme.hub.r, theme.hub.g, theme.hub.b, theme.hub.a);
+    cr.fill_preserve()?;
+    cr.set_source_rgba(
+        theme.outline.r,
+        theme.outline.g,
+        theme.outline.b,
+        theme.outline.a,
+    );
+    cr.set_line_width(SLICE_OUTLINE_WIDTH);
+    cr.stroke()?;
     Ok(())
 }
 

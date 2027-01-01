@@ -17,7 +17,7 @@ use anyhow::{Context, Result, bail};
 use gtk::prelude::*;
 use gtk::{gio, glib};
 use wheelie_backends::{WindowBackend, X11Backend};
-use wheelie_core::{Config, config, ipc};
+use wheelie_core::{Config, Theme, config, ipc};
 use wheelie_ui::KeyMap;
 
 use crate::state::Daemon;
@@ -62,17 +62,18 @@ fn main() -> Result<()> {
     server::spawn(listener, path, Arc::clone(&daemon), to_ui)?;
 
     // Main thread: GTK.
-    let (config, keys) = load_config();
+    let (config, theme, keys) = load_config();
     let app = gtk::Application::builder()
         .application_id(APP_ID)
         .flags(gio::ApplicationFlags::NON_UNIQUE)
         .build();
     app.connect_startup(move |app| {
-        wheelie_ui::load_css(&config.colors);
+        wheelie_ui::load_css(&theme);
         let ui = Ui::new(
             app.clone(),
             Arc::clone(&daemon),
             config.clone(),
+            theme.clone(),
             keys.clone(),
         );
         ui.prewarm();
@@ -92,9 +93,9 @@ fn main() -> Result<()> {
     Ok(())
 }
 
-/// Loads `config.toml` and validates key names, falling back to defaults on
-/// any error.
-fn load_config() -> (Config, KeyMap) {
+/// Loads `config.toml`, resolves its theme, and validates key names, falling
+/// back to defaults on any error.
+fn load_config() -> (Config, Theme, KeyMap) {
     let path = config::config_path();
     let cfg = match Config::load_from(&path) {
         Ok(cfg) => cfg,
@@ -104,6 +105,16 @@ fn load_config() -> (Config, KeyMap) {
                 path.display()
             );
             Config::default()
+        }
+    };
+    let theme = match cfg.resolved_theme() {
+        Ok(theme) => theme,
+        Err(err) => {
+            eprintln!(
+                "wheelie-daemon: config error in {}: {err}; using default theme",
+                path.display()
+            );
+            Theme::default()
         }
     };
     let keys = match KeyMap::from_config(&cfg.keys) {
@@ -116,5 +127,5 @@ fn load_config() -> (Config, KeyMap) {
             KeyMap::default()
         }
     };
-    (cfg, keys)
+    (cfg, theme, keys)
 }

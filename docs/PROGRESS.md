@@ -5,10 +5,10 @@ Updated at the end of every work session. The newest session goes at the top of 
 📍 Current position
 	
 Phase	Phase 2: More desktops + config
-Current step	2.2 Themes (light, dark, GTA)
-Status	Step 2.1 complete on branch feat/2.1-config: TOML config (keys, wheel, colors, animation), #rrggbb/#rrggbbaa parsing, KeyMap validation, open animation, wheelie config check, docs/config.example.toml, and README section. 77 tests passing.
-Branch	feat/2.1-config (next: merge to main, then feat/2.2-themes)
-Last updated	2026-12-16
+Current step	2.3 wlroots backend (foreign-toplevel protocol) + layer-shell overlay
+Status	Step 2.2 complete on branch feat/2.2-themes: Theme type in core with built-in dark, light and gta themes, top-level theme config field with [colors] overrides, all hardcoded colours removed from crates/ui, thin slice/hub outlines, README Themes guide. 83 tests passing.
+Branch	feat/2.2-themes (next: merge to main, then feat/2.3-wlroots)
+Last updated	2027-01-01
 Next actions
 (Optional) Test the release download as a new user: unpack the tarball, ./scripts/wheelie-on.sh, Alt+Tab, ./scripts/wheelie-off.sh
 Update docs/PROJECT_GUIDE.md tracker: Phase 1 ✅ (v0.1.0); decision log entries for the on/off scripts, GSK_RENDERER=cairo, release workflow
@@ -45,6 +45,7 @@ Repo + README	2026-12-09	Initial commit	Repo pinsara23/wheelie created
 1.12b Release v0.1.0	2026-12-12	docs: add demo GIF + ci: build and publish releases from version tags, PR #12 from release/0.1.0 merged as f1e0214; annotated tag v0.1.0 on f1e0214	docs/demo.gif (GNOME screen recorder → ffmpeg palettegen); .github/workflows/release.yml (on v* tags: GTK install, test, release build, package wheelie-v0.1.0/{bin,scripts,README,CHANGELOG,licences} → wheelie-v0.1.0-x86_64-linux.tar.gz + .sha256, softprops/action-gh-release@v2 with generated notes). Release workflow green; GitHub release v0.1.0 published. Phase 1 complete.
 Polish before 2.1	2026-12-15	ef6b8fe feat(icons): show friendly app names from .desktop Name= in hub + ac7dd79 perf(daemon): pre-warm GTK at startup so the first open is fast + 257e700 chore(scripts): add optional daemon autostart in wheelie-on/off (branch chore/polish-before-2.1)	DesktopEntry.name + IconFinder::name() with fallback to app_id (+2 unit tests, 66 total); Ui::prewarm() builds, invisibly maps, and closes a hidden wheel on startup (release first-open 39–57 ms → 5–8 ms); wheelie-on.sh writes ~/.config/autostart/wheelie-daemon.desktop (optional --no-autostart) with env GSK_RENDERER=cairo, wheelie-off.sh removes it; PROJECT_GUIDE.md tracker updated to Phase 1 done (v0.1.0).
 2.1 TOML config	2026-12-16	feat(config): add TOML config, open animation, and config check (branch feat/2.1-config)	crates/core/src/config.rs (Config, KeysConfig, WheelConfig, ColorsConfig, AnimationConfig, Color #rrggbb/#rrggbbaa, config_path, ConfigError); ui KeyMap (gdk::Key::from_name + KeyError), config-driven WheelWidget + ease_out_cubic open animation, wheelie config check; daemon startup load with fallback to defaults; docs/config.example.toml + README section. Dep: toml = "0.8" (0.8.23). 77 tests total.
+2.2 Themes	2027-01-01	feat(theme): add built-in dark, light and gta themes with slice outlines (branch feat/2.2-themes)	crates/core/src/theme.rs (Theme, ThemeError, BUILTIN_THEMES, dark/light/gta palettes, with_overrides); Config.theme = "dark" default + Option<Color> overrides in ColorsConfig (with outline and selected alias); crates/ui reads all colours, opacity and font_size from Theme and strokes 1.5 px slice/hub outlines via cairo fill_preserve + stroke; docs/config.example.toml + README Themes guide. 83 tests total.
 🔍 Findings
 
 Technical discoveries, gotchas and things that worked or didn't. Add to this, don't delete.
@@ -130,6 +131,8 @@ Date	Area	Finding
 2026-12-16	Config	#[serde(default)] on Config and every section struct means empty or partial TOML files fill in missing fields from Default::default(). Custom Deserialize for Color validates #rrggbb / #rrggbbaa during TOML parsing.
 2026-12-16	GTK	gdk::Key::from_name() wraps gdk_keyval_from_name and works without initializing GTK or a display, so KeyMap::from_config() is unit-testable in cargo test and usable directly in `wheelie config check`.
 2026-12-16	UX	Open animation scales slices from 85%→100% and fades the overlay opacity with cubic ease-out over animation.speed_ms using a 16 ms glib::timeout_add_local timer (ControlFlow::Break when done or closed; no timer at all when speed_ms == 0). Keeps < 50 ms open time and 0% idle CPU.
+2027-01-01	Themes	Making ColorsConfig fields Option<Color> lets Config distinguish "omitted (inherit from chosen theme)" from "explicitly overridden". #[serde(alias = "selected")] accepts both slice_selected and selected in TOML.
+2027-01-01	GTK	Cairo's fill_preserve() keeps the current path after filling a slice so stroke() can immediately draw a crisp 1.5 px outline around the exact same arc segment without rebuilding the path. Applying theme.opacity to root.set_opacity() dims slices, outlines, icons, and text uniformly without double-multiplying alpha.
 🦀 Rust concepts learned
 Concept	Learned in step	My notes / where to read more
 rustup, toolchains, components	0.1	rustup manages toolchains (stable); rustfmt, clippy, rust-analyzer are components. https://rust-lang.github.io/rustup/
@@ -255,6 +258,9 @@ glib::idle_add_local_once	Polish	Schedules a one-shot FnOnce closure to run on t
 Custom Deserialize + serde::de::Error::custom	2.1	Implement Deserialize for a type (Color) to parse a string ("#rrggbb") into a typed struct and turn parse failures into serde errors.
 FromStr trait & u8::from_str_radix	2.1	Standard trait for parsing strings (s.parse::<Color>()); from_str_radix(..., 16) parses hexadecimal digits into a u8.
 #[source] in thiserror	2.1	Marks a field in an error variant as the underlying cause for Error::source().
+#[serde(alias = "...")]	2.2	Lets serde accept an alternative field name in TOML (e.g. `selected` as an alias for `slice_selected`) without breaking existing configs.
+#[error(transparent)]	2.2	In thiserror, delegates Display and Error::source directly to the wrapped error (ConfigError::Theme wraps ThemeError without repeating its message).
+cairo::Context::fill_preserve + stroke	2.2	fill_preserve() paints inside a path without clearing it, so stroke() can draw a border around the exact same shape right afterwards.
 🐛 Problems & fixes
 Date	Problem	Cause	Fix
 2026-12-09	VS Code settings.json invalid after adding [rust] block	Missing comma after the github.copilot.enable object	Added , between the two entries
@@ -276,6 +282,8 @@ Date	Problem	Cause	Fix
 2026-12-15	error[E0034]: multiple applicable items in scope for window.realize()	Both gtk::prelude::NativeExt and WidgetExt define realize()	Disambiguated with WidgetExt::realize(&window)
 2026-12-15	Pre-warming with realize() only reduced debug first-open from ~66 ms to ~58 ms	realize() creates the X11 surface but skips first layout, Pango font loading, and GSK/Cairo renderer init	Changed prewarm() to present() an opacity(0.0), non-focusable wheel and close it in connect_map via glib::idle_add_local_once; release first-open dropped from 39–57 ms to 5–8 ms
 📓 Session log
+2027-01-01: Step 2.2 Themes (dark, light, gta)
+Branch feat/2.2-themes: added crates/core/src/theme.rs (Theme struct with slice/slice_empty/selected/outline/hub/text/opacity/font_size, built-in dark, light, and original gta themes, Theme::from_name, Theme::with_overrides, 3 unit tests). Added top-level `theme = "dark"` to Config, switched ColorsConfig fields to Option<Color> (adding outline + selected alias), added Config::resolved_theme() + theme validation (+3 tests in config.rs, 83 total). Updated crates/ui CSS and Cairo drawing to read every colour, opacity, and font size from Theme and stroke thin 1.5 px slice/hub outlines via fill_preserve() + stroke(). Wired resolved Theme through daemon and wheel_demo, updated wheelie config check output, docs/config.example.toml, README Themes section, PROJECT_GUIDE.md, and PROGRESS.md.
 2026-12-16: Step 2.1 TOML config
 Branch feat/2.1-config: added toml = "0.8" (0.8.23) to workspace + core and thiserror to core + ui. Built crates/core/src/config.rs (Config with keys/wheel/colors/animation sections, #[serde(default)], Color #rrggbb/#rrggbbaa parsing, config_path(), validation, 7 unit tests). Added KeyMap + KeyError in crates/ui/src/keys.rs (gdk::Key::from_name, 3 new tests), config-driven radius/colours + cubic ease-out open animation in crates/ui/src/wheel.rs (1 new test), and `wheelie config check [path]` in crates/ui/src/main.rs. Wired daemon startup config loading with clear stderr fallback to defaults and animation timer (0 = disabled). Added docs/config.example.toml, README Configuration section, and updated PROJECT_GUIDE.md + PROGRESS.md.
 2026-12-15: Pre-2.1 polish (friendly names, GTK pre-warm, optional autostart)

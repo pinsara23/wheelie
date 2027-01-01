@@ -239,10 +239,11 @@ Begin with: *"Current step: X.Y (name). Status: … Problem/goal today: …"*
   - [x] Pre-2.1 polish: friendly app names (`Name=`), GTK pre-warming, optional login autostart
 - [ ] Phase 2: More desktops + config
   - [x] 2.1 TOML config (`keys`, `wheel`, `colors`, `animation`) + `wheelie config check`
+  - [x] 2.2 Themes (`dark`, `light`, `gta`) + slice outlines + `[colors]` overrides
 - [ ] Phase 3: GNOME + polish
 - [ ] Phase 4: Distribution
 
-**Current step:** 2.2 Themes (light, dark, GTA)
+**Current step:** 2.3 wlroots backend (foreign-toplevel protocol) + layer-shell overlay
 
 ---
 
@@ -269,6 +270,7 @@ Begin with: *"Current step: X.Y (name). Status: … Problem/goal today: …"*
 | 2026-12-12 | Tag-triggered GitHub Actions release workflow (`v*`) | Automated `.tar.gz` + `.sha256` releases starting at `v0.1.0` |
 | 2026-12-15 | Pre-warm GTK with one invisible (`opacity(0.0)`) non-focusable wheel closed on idle | `realize()` alone didn't warm fonts/renderer; invisible map cut first-open time from ~47 ms to ~7 ms |
 | 2026-12-16 | Keys stored as strings in `core::config`; converted to `gdk::Key` in `ui::KeyMap` | Keeps `wheelie-core` free of GTK while still validating keysym names in `wheelie config check` and daemon startup |
+| 2027-01-01 | `[colors]` fields are `Option<Color>` layered on top of a built-in `Theme` (`dark`, `light`, `gta`) | Lets users switch themes with one line while still overriding individual colours cleanly; zero hardcoded colours left in `crates/ui` |
 
 ---
 
